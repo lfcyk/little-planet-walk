@@ -1,8 +1,11 @@
 # Little Planet Walk
 
-A flat-design 3D web scene of a little planet with a small character riding a
-white bicycle around its surface. Built with [Three.js](https://threejs.org/) and
+A flat-design 3D web scene of a little planet: ride a white Vespa along a road
+through the places of Willa's life so far — Kuningan, Tokyo, Numazu, Bandung,
+Aichi and Yokohama. Built with [Three.js](https://threejs.org/) and
 [Vite](https://vitejs.dev/) (vanilla JavaScript, no framework).
+
+**Play it:** https://lfcyk.github.io/little-planet-walk/ (works on phones too)
 
 ## Run it
 
