@@ -23,7 +23,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 container.appendChild(renderer.domElement);
 
 // World
-const { group: planet, radius: R, clouds, moons } = createPlanet();
+const { group: planet, radius: R, clouds, moons, update: updateWorld } = createPlanet();
 scene.add(planet);
 
 // Rider (starts at the top of the planet).
@@ -101,6 +101,7 @@ function animate() {
 
   clouds.rotation.y += dt * 0.02;
   moons.rotation.y += dt * 0.04;
+  updateWorld(clock.elapsedTime);
 
   renderer.render(scene, camera);
 }

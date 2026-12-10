@@ -35,6 +35,30 @@ function placeTube(mesh, from, to) {
   }
 }
 
+/** Static tapered limb between two points (r1 at `from`, r2 at `to`). */
+function makeLimb(from, to, r1, r2, material) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r2, r1, 1, 10), material);
+  placeTube(mesh, from, to);
+  return mesh;
+}
+
+/**
+ * Two-bone IK in 3D: returns the middle joint (elbow / knee) and the reachable
+ * end point for a chain A -> B -> C, bending toward `pole`.
+ */
+function solveTwoBone(a, c, l1, l2, pole) {
+  const dir = new THREE.Vector3().subVectors(c, a);
+  const len = Math.max(dir.length(), 1e-6);
+  const u = dir.divideScalar(len);
+  const d = Math.min(l1 + l2 - 0.005, Math.max(Math.abs(l1 - l2) + 0.01, len));
+  const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+  const p = pole.clone().addScaledVector(u, -pole.dot(u)).normalize();
+  const mid = a.clone().addScaledVector(u, along).addScaledVector(p, h);
+  const end = a.clone().addScaledVector(u, d);
+  return { mid, end };
+}
+
 /**
  * A simple flat-design human riding a white bicycle.
  * Local convention: +Y is up, +Z is the direction of travel.
@@ -68,7 +92,7 @@ export class Character {
     this.root.add(this.wheelFront);
 
     const crank = new THREE.Vector3(0, WHEEL_R, 0);
-    const seat = new THREE.Vector3(0, 0.72, -0.12);
+    const seat = new THREE.Vector3(0, 0.76, -0.14);
     const headTop = new THREE.Vector3(0, 0.74, 0.42);
     const headBot = new THREE.Vector3(0, 0.55, 0.46);
     const frame = new THREE.Group();
@@ -88,15 +112,14 @@ export class Character {
     seatMesh.position.copy(seat).add(new THREE.Vector3(0, 0.03, 0));
     this.root.add(seatMesh);
 
-    this.root.add(
-      makeTube(headTop, new THREE.Vector3(0, 0.82, 0.45), 0.025, white)
-    );
+    const barPos = new THREE.Vector3(0, 0.9, 0.44);
+    this.root.add(makeTube(headTop, barPos, 0.025, white));
     const bar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.022, 0.022, 0.34, 8),
+      new THREE.CylinderGeometry(0.022, 0.022, 0.42, 8),
       accent
     );
     bar.rotation.z = Math.PI / 2;
-    bar.position.set(0, 0.82, 0.45);
+    bar.position.copy(barPos);
     this.root.add(bar);
 
     this.crank = new THREE.Group();
@@ -107,86 +130,160 @@ export class Character {
     );
     this.crank.add(arm);
     this.root.add(this.crank);
-    // Human
+    // ---------------------------------------------------------------- Human
     const body = new THREE.Group();
     this.root.add(body);
+    const lip = makeToon("#d9867a");
+    const sock = makeToon("#ffffff");
 
-    // Torso (shoulders wider than waist)
-    const torso = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.2, 0.13, 0.46, 12),
-      shirt
-    );
-    torso.position.set(0, 0.92, -0.06);
-    body.add(torso);
+    // Spine: pivots at the hips and leans forward toward the handlebars.
+    const hipCenter = new THREE.Vector3(0, 0.82, -0.12);
+    const spine = new THREE.Group();
+    spine.position.copy(hipCenter);
+    spine.rotation.x = 0.38;
+    body.add(spine);
 
-    // Neck
-    const neck = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.06, 0.07, 0.08, 8),
-      skin
-    );
-    neck.position.set(0, 1.18, -0.03);
-    body.add(neck);
+    // Pelvis / hips (wider than deep), in trouser color.
+    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), pants);
+    pelvis.scale.set(1.15, 0.72, 0.95);
+    pelvis.position.y = 0.02;
+    spine.add(pelvis);
 
-    // Head
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 18, 18), skin);
-    head.position.set(0, 1.32, -0.01);
-    body.add(head);
+    // Waist / abdomen, then a broader chest.
+    const waist = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.1, 6, 14), shirt);
+    waist.scale.set(1.1, 1, 0.82);
+    waist.position.y = 0.15;
+    spine.add(waist);
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.135, 18, 14), shirt);
+    chest.scale.set(1.3, 1.05, 0.85);
+    chest.position.set(0, 0.3, 0.005);
+    spine.add(chest);
 
-    // Hair
+    // Shoulders (rounded deltoids).
+    const shoulderLocal = [
+      new THREE.Vector3(-0.165, 0.36, 0),
+      new THREE.Vector3(0.165, 0.36, 0),
+    ];
+    for (const p of shoulderLocal) {
+      const delt = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), shirt);
+      delt.position.copy(p);
+      spine.add(delt);
+    }
+
+    // Neck tilts back so the head looks up the road, not at the ground.
+    const neck = new THREE.Group();
+    neck.position.set(0, 0.4, 0.0);
+    neck.rotation.x = -0.28;
+    spine.add(neck);
+    const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.08, 10), skin);
+    neckMesh.position.y = 0.03;
+    neck.add(neckMesh);
+
+    // Head: slightly tall oval skull plus a jaw, facing +Z.
+    const head = new THREE.Group();
+    head.position.y = 0.045;
+    head.rotation.x = -0.12;
+    neck.add(head);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 20, 16), skin);
+    skull.scale.set(0.92, 1.08, 1.0);
+    skull.position.y = 0.1;
+    head.add(skull);
+    const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 12), skin);
+    jaw.scale.set(1.0, 0.85, 1.0);
+    jaw.position.set(0, 0.045, 0.025);
+    head.add(jaw);
+
+    // Face
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), skin);
+    nose.scale.set(0.9, 1.1, 1.2);
+    nose.position.set(0, 0.085, 0.098);
+    head.add(nose);
+    const eyeGeo = new THREE.SphereGeometry(0.013, 8, 8);
+    const browGeo = new THREE.BoxGeometry(0.032, 0.008, 0.01);
+    for (const sx of [-1, 1]) {
+      const e = new THREE.Mesh(eyeGeo, eye);
+      e.position.set(sx * 0.036, 0.112, 0.088);
+      head.add(e);
+      const brow = new THREE.Mesh(browGeo, hair);
+      brow.position.set(sx * 0.037, 0.137, 0.09);
+      brow.rotation.z = sx * -0.12;
+      head.add(brow);
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), skin);
+      ear.scale.set(0.45, 1, 0.75);
+      ear.position.set(sx * 0.092, 0.1, -0.005);
+      head.add(ear);
+    }
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.007, 0.01), lip);
+    mouth.position.set(0, 0.05, 0.088);
+    head.add(mouth);
+
+    // Hair: a cap tilted back (leaving the forehead free) plus the back of the head.
     const hairCap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.125, 18, 18),
+      new THREE.SphereGeometry(0.106, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
       hair
     );
-    hairCap.scale.set(1, 0.75, 1);
-    hairCap.position.set(0, 1.36, -0.04);
-    body.add(hairCap);
+    hairCap.scale.set(0.95, 1.08, 1.04);
+    hairCap.position.set(0, 0.11, -0.008);
+    hairCap.rotation.x = -0.45;
+    head.add(hairCap);
+    const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 12), hair);
+    hairBack.scale.set(1.0, 0.95, 0.75);
+    hairBack.position.set(0, 0.1, -0.035);
+    head.add(hairBack);
 
-    // Eyes
-    const eyeGeo = new THREE.SphereGeometry(0.02, 8, 8);
-    const eyeL = new THREE.Mesh(eyeGeo, eye);
-    eyeL.position.set(-0.045, 1.33, 0.1);
-    const eyeR = new THREE.Mesh(eyeGeo, eye);
-    eyeR.position.set(0.045, 1.33, 0.1);
-    body.add(eyeL, eyeR);
+    // Arms: shoulder -> elbow -> hand on the grips, solved with two-bone IK.
+    spine.updateMatrix();
+    const grips = [new THREE.Vector3(-0.19, 0.9, 0.44), new THREE.Vector3(0.19, 0.9, 0.44)];
+    const UPPER = 0.25;
+    const FORE = 0.24;
+    shoulderLocal.forEach((local, k) => {
+      const sx = k === 0 ? -1 : 1;
+      const shoulder = local.clone().applyMatrix4(spine.matrix);
+      const { mid: elbow, end: wrist } = solveTwoBone(
+        shoulder,
+        grips[k],
+        UPPER,
+        FORE,
+        new THREE.Vector3(sx * 0.5, -1, -0.2)
+      );
+      // Short T-shirt sleeve over the upper arm.
+      const sleeveEnd = shoulder.clone().lerp(elbow, 0.55);
+      body.add(makeLimb(shoulder, sleeveEnd, 0.047, 0.043, shirt));
+      body.add(makeLimb(shoulder, elbow, 0.04, 0.034, skin));
+      body.add(makeLimb(elbow, wrist, 0.033, 0.026, skin));
+      const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 8), skin);
+      elbowJoint.position.copy(elbow);
+      body.add(elbowJoint);
+      // Hand: a small mitten wrapped around the grip.
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), skin);
+      hand.scale.set(0.85, 0.8, 1.2);
+      hand.position.copy(wrist);
+      body.add(hand);
+    });
 
-    // Arms (shoulder -> elbow -> hand on the handlebar)
-    const shoulderL = new THREE.Vector3(-0.16, 1.08, -0.04);
-    const shoulderR = new THREE.Vector3(0.16, 1.08, -0.04);
-    const elbowL = new THREE.Vector3(-0.2, 0.9, 0.2);
-    const elbowR = new THREE.Vector3(0.2, 0.9, 0.2);
-    const handL = new THREE.Vector3(-0.17, 0.82, 0.45);
-    const handR = new THREE.Vector3(0.17, 0.82, 0.45);
-    body.add(makeTube(shoulderL, elbowL, 0.05, shirt));
-    body.add(makeTube(elbowL, handL, 0.04, shirt));
-    body.add(makeTube(shoulderR, elbowR, 0.05, shirt));
-    body.add(makeTube(elbowR, handR, 0.04, shirt));
-    const handGeo = new THREE.SphereGeometry(0.05, 10, 10);
-    const handLm = new THREE.Mesh(handGeo, skin);
-    handLm.position.copy(handL);
-    const handRm = new THREE.Mesh(handGeo, skin);
-    handRm.position.copy(handR);
-    body.add(handLm, handRm);
-
-    // Legs (dynamic thigh/shin + foot, updated every frame)
-    this.hipL = new THREE.Vector3(-0.09, 0.72, -0.12);
-    this.hipR = new THREE.Vector3(0.09, 0.72, -0.12);
-    const thighGeo = new THREE.CylinderGeometry(0.06, 0.05, 1, 8);
-    const shinGeo = new THREE.CylinderGeometry(0.045, 0.035, 1, 8);
-    this.thighL = new THREE.Mesh(thighGeo, pants);
-    this.shinL = new THREE.Mesh(shinGeo, pants);
-    this.thighR = new THREE.Mesh(thighGeo, pants);
-    this.shinR = new THREE.Mesh(shinGeo, pants);
-    const footGeo = new THREE.BoxGeometry(0.07, 0.06, 0.14);
-    this.footL = new THREE.Mesh(footGeo, dark);
-    this.footR = new THREE.Mesh(footGeo, dark);
-    body.add(
-      this.thighL,
-      this.shinL,
-      this.thighR,
-      this.shinR,
-      this.footL,
-      this.footR
-    );
+    // Legs (dynamic thigh/shin + shoe, updated every frame).
+    this.hipL = new THREE.Vector3(-0.075, 0.82, -0.1);
+    this.hipR = new THREE.Vector3(0.075, 0.82, -0.1);
+    const thighGeo = new THREE.CylinderGeometry(0.046, 0.062, 1, 10);
+    const shinGeo = new THREE.CylinderGeometry(0.032, 0.044, 1, 10);
+    const kneeGeo = new THREE.SphereGeometry(0.046, 10, 8);
+    const shoeGeo = new THREE.CapsuleGeometry(0.034, 0.08, 4, 10);
+    shoeGeo.rotateX(Math.PI / 2);
+    shoeGeo.translate(0, 0, 0.025);
+    shoeGeo.scale(1, 0.8, 1);
+    const ankleGeo = new THREE.CylinderGeometry(0.034, 0.034, 0.05, 10);
+    this.legs = [this.hipL, this.hipR].map((hip) => {
+      const leg = {
+        hip,
+        thigh: new THREE.Mesh(thighGeo, pants),
+        shin: new THREE.Mesh(shinGeo, pants),
+        knee: new THREE.Mesh(kneeGeo, pants),
+        ankle: new THREE.Mesh(ankleGeo, sock),
+        shoe: new THREE.Mesh(shoeGeo, dark),
+      };
+      body.add(leg.thigh, leg.shin, leg.knee, leg.ankle, leg.shoe);
+      return leg;
+    });
 
     // Shadow (crisp flat ellipse — solid color, no gradient)
     const shadow = new THREE.Mesh(
@@ -243,36 +340,28 @@ export class Character {
     const r = 0.09;
     const c = Math.cos(this.wheelAngle);
     const s = Math.sin(this.wheelAngle);
-    const footL = new THREE.Vector3(-0.09, WHEEL_R + r * c, r * s);
-    const footR = new THREE.Vector3(0.09, WHEEL_R - r * c, -r * s);
-    this._placeLeg(this.hipL, footL, this.thighL, this.shinL, this.footL);
-    this._placeLeg(this.hipR, footR, this.thighR, this.shinR, this.footR);
+    // Pedals sit just outside the frame; the ankle is a little above the pedal.
+    const feet = [
+      new THREE.Vector3(-0.095, WHEEL_R + r * c + 0.05, r * s),
+      new THREE.Vector3(0.095, WHEEL_R - r * c + 0.05, -r * s),
+    ];
+    this.legs.forEach((leg, k) => this._placeLeg(leg, feet[k]));
   }
 
-  /** Two-bone IK: place thigh (hip->knee) and shin (knee->foot). */
-  _placeLeg(hip, foot, thigh, shin, footMesh) {
-    const L1 = 0.3;
-    const L2 = 0.27;
-    const fy = foot.y - hip.y;
-    const fz = foot.z - hip.z;
-    let d = Math.hypot(fy, fz);
-    const maxD = L1 + L2 - 0.01;
-    const minD = Math.abs(L1 - L2) + 0.01;
-    d = Math.min(maxD, Math.max(minD, d));
-    const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d);
-    const h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
-    const uy = fy / d;
-    const uz = fz / d;
-    const k1y = hip.y + uy * a - uz * h;
-    const k1z = hip.z + uz * a + uy * h;
-    const k2y = hip.y + uy * a + uz * h;
-    const k2z = hip.z + uz * a - uy * h;
-    const knee =
-      k1z >= k2z
-        ? new THREE.Vector3(hip.x, k1y, k1z)
-        : new THREE.Vector3(hip.x, k2y, k2z);
-    placeTube(thigh, hip, knee);
-    placeTube(shin, knee, foot);
-    footMesh.position.copy(foot);
+  /** Two-bone IK: thigh (hip->knee) and shin (knee->ankle), knee forward. */
+  _placeLeg(leg, foot) {
+    const sx = Math.sign(leg.hip.x);
+    const { mid: knee, end: ankle } = solveTwoBone(
+      leg.hip,
+      foot,
+      0.34,
+      0.32,
+      new THREE.Vector3(sx * 0.12, 0.15, 1)
+    );
+    placeTube(leg.thigh, leg.hip, knee);
+    placeTube(leg.shin, knee, ankle);
+    leg.knee.position.copy(knee);
+    leg.ankle.position.copy(ankle).add(new THREE.Vector3(0, -0.01, 0));
+    leg.shoe.position.copy(ankle).add(new THREE.Vector3(0, -0.04, 0));
   }
 }
