@@ -36,11 +36,10 @@ scene.add(character.root);
 const input = new Input();
 const followCam = new FollowCamera(camera, {
   distance: 4.0,
-  pitch: 0.6,
   lookHeight: 0.7,
   planetRadius: R,
   minDistance: 4.0,
-  maxDistance: 17.0,
+  maxDistance: 12.0,
 });
 
 // Rider state

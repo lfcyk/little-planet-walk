@@ -40,8 +40,9 @@ npm run preview    # serve the production build locally
   glow, low-poly trees/rocks/flowers, drifting clouds, a flat sun disc, and moons.
 - **Rider**: a simple human on a white bicycle, with spinning wheels and a
   two-bone-IK pedaling animation. A crisp flat ellipse acts as the shadow.
-- **Third-person camera**: a follow camera that trails behind and above the rider,
-  tilting its "up" to follow the planet's curvature so the rider stays upright.
+- **Third-person camera**: follows behind and above the rider; scrolling to zoom
+  out rises the camera away from the planet and looks forward along the surface,
+  so you can see objects ahead of the bicycle.
 
 ## Project layout
 
