@@ -27,7 +27,7 @@ export const JOURNEY = {
     years: "2020 – 2023",
     title: "KOSEN by the sea",
     lines: [
-      "NIT Numazu College, Control & Computer Engineering diploma.",
+      "NIT Numazu College, Control & Computer Engineering.",
       "Started right as COVID hit: online classes and a quiet, locked-down town.",
       "Endless lab reports, written late into the night.",
       "Late-night Valorant with friends.",
