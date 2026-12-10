@@ -9,8 +9,8 @@ export const JOURNEY = {
     title: "Where it all started",
     lines: [
       "Grew up in Kuningan, Jawa Barat, and went to SMAN 2 Kuningan.",
-      "Won short-film contests and a science olympiad in the regency.",
-      "Missed the national university exam, took a gap year, and won a MEXT scholarship to Japan.",
+      "Won short-film contests and the informatics science olympiad in the regency.",
+      "Missed the national university exam, then won a MEXT scholarship to Japan.",
     ],
   },
   Tokyo: {
@@ -19,6 +19,8 @@ export const JOURNEY = {
     lines: [
       "Arrived as a MEXT scholar without speaking any Japanese.",
       "A year of Japanese at the Tokyo Japanese Language Education Center.",
+      "Met cool people from all over the world.",
+      "Ping pong with friends between classes.",
     ],
   },
   Numazu: {
@@ -26,24 +28,28 @@ export const JOURNEY = {
     title: "KOSEN by the sea",
     lines: [
       "NIT Numazu College, Control & Computer Engineering diploma.",
-      "Late-night Valorant with friends, and missing bubur ayam and seblak from home.",
+      "Started right as COVID hit: online classes and a quiet, locked-down town.",
+      "Endless lab reports, written late into the night.",
+      "Late-night Valorant with friends.",
     ],
   },
   Bandung: {
     years: "2023 – 2025",
-    title: "Back home, writing code",
+    title: "Back home, on a Vespa",
     lines: [
-      "Software Engineer at PT. Harehare Creative Indonesia.",
+      "Software Engineer at Harehare.",
       "Real-time apps in Flutter, systems on Laravel, React and MySQL.",
+      "The Vespa years: riding a Vespa around Bandung, just like this one.",
+      "Badminton to unwind.",
     ],
   },
   Aichi: {
     years: "2025 – 2026",
-    title: "Cars, controls and board games",
+    title: "Cars, controls, futsal and board games",
     lines: [
       "Embedded Software Engineer at Komatsu Kaihatsu Kogyo.",
       "Model-based hybrid / electric vehicle controls, tested in MIL, SIL and HIL.",
-      "Weekends at board game meetups.",
+      "Futsal with friends, and weekends at board game meetups.",
     ],
   },
   Yokohama: {

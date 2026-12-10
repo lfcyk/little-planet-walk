@@ -233,6 +233,11 @@ export function makeSchool() {
   g.add(mesh(new THREE.BoxGeometry(0.24, 0.075, 0.01), toon("#ffffff"), -0.43, 0.825, 0.45));
   g.add(mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.05, 12), toon("#b9b3dc"), -0.55, 0.0, 0.45));
 
+  // Students shooting a short film in the schoolyard
+  const film = makeFilmShoot();
+  film.group.position.set(0.62, 0, 0.36);
+  g.add(film.group);
+
   return {
     group: g,
     colliders: [
@@ -242,8 +247,10 @@ export function makeSchool() {
       { type: "circle", x: -0.34, z: gateZ, r: 0.05 },
       { type: "circle", x: 0.34, z: gateZ, r: 0.05 },
       { type: "circle", x: -0.55, z: 0.45, r: 0.04 },
+      { type: "box", x: 0.62, z: 0.48, hx: 0.3, hz: 0.24 }, // the film crew
     ],
     reserve: 1.4,
+    update: film.update,
   };
 }
 
@@ -1100,6 +1107,328 @@ export function makeBoardGameMeetup(rng) {
         h.rotation.y = Math.sin(t * 0.7 + p.userData.phase) * 0.3;
       }
       bulbs.forEach((b, i) => (b.visible = Math.sin(t * 3 + i) > -0.6));
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// People and sports scenes
+// ---------------------------------------------------------------------------
+
+const SKINS = ["#f7d6b8", "#e8b896", "#c98e68", "#a8714e"];
+const HAIRS = ["#3a2f2a", "#1f1f2a", "#6b4a2f", "#2a2230"];
+
+/**
+ * A small standing person, facing local +Z. `arms.l` / `arms.r` are shoulder
+ * pivots: rotate .x to swing an arm forward/up, .z to raise it sideways.
+ */
+function makeStandingPerson({ shirt = "#7fd0ff", pants = "#3f4a7a", skin = 0, hair = 0, hijab = null } = {}) {
+  const p = new THREE.Group();
+  const shirtMat = toon(shirt);
+  const pantsMat = toon(pants);
+  const skinMat = toon(typeof skin === "number" ? SKINS[skin % SKINS.length] : skin);
+  for (const sx of [-1, 1]) {
+    p.add(tube(v(sx * 0.03, 0.02, 0), v(sx * 0.03, 0.24, 0), 0.02, 0.024, pantsMat, 6));
+    p.add(mesh(new THREE.BoxGeometry(0.04, 0.025, 0.07), toon("#2a2a3a"), sx * 0.03, 0.012, 0.012));
+  }
+  const torso = mesh(new THREE.CapsuleGeometry(0.055, 0.12, 4, 8), shirtMat, 0, 0.34, 0);
+  p.add(torso);
+  const head = new THREE.Group();
+  head.position.set(0, 0.5, 0);
+  head.add(mesh(new THREE.SphereGeometry(0.058, 12, 10), skinMat));
+  if (hijab) {
+    const h = mesh(new THREE.SphereGeometry(0.066, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), toon(hijab), 0, 0.004, -0.006);
+    h.rotation.x = -0.5;
+    head.add(h);
+    head.add(mesh(new THREE.ConeGeometry(0.07, 0.08, 12), toon(hijab), 0, -0.06, 0));
+  } else {
+    const h = mesh(new THREE.SphereGeometry(0.061, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), toon(HAIRS[hair % HAIRS.length]), 0, 0.006, -0.008);
+    h.rotation.x = -0.35;
+    head.add(h);
+  }
+  for (const sx of [-1, 1]) head.add(mesh(new THREE.SphereGeometry(0.008, 6, 5), basic("#1c1f30"), sx * 0.02, 0.005, 0.054));
+  p.add(head);
+  const arms = {};
+  for (const [k, sx] of [["l", 1], ["r", -1]]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(sx * 0.075, 0.43, 0);
+    pivot.add(tube(v(0, 0, 0), v(0, -0.17, 0), 0.018, 0.016, shirtMat, 6));
+    pivot.add(mesh(new THREE.SphereGeometry(0.02, 6, 5), skinMat, 0, -0.18, 0));
+    p.add(pivot);
+    arms[k] = pivot;
+  }
+  p.userData.arms = arms;
+  p.userData.head = head;
+  return p;
+}
+
+/** Flat court with white lines. `lines` are [x1, z1, x2, z2] segments. */
+function makeCourt(W, D, color, lines, border = "#e8e6f5") {
+  const c = new THREE.Group();
+  c.add(mesh(new THREE.BoxGeometry(W + 0.08, 0.02, D + 0.08), toon(border), 0, 0.005, 0));
+  c.add(mesh(new THREE.BoxGeometry(W, 0.02, D), toon(color), 0, 0.012, 0));
+  const white = basic("#ffffff");
+  for (const [x1, z1, x2, z2] of lines) {
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    const m = mesh(new THREE.BoxGeometry(len, 0.004, 0.012), white, (x1 + x2) / 2, 0.023, (z1 + z2) / 2);
+    m.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
+    c.add(m);
+  }
+  return c;
+}
+
+const rect = (w, d) => [[-w, -d, w, -d], [w, -d, w, d], [w, d, -w, d], [-w, d, -w, -d]];
+
+/** Students shooting a short film in the schoolyard (added to makeSchool). */
+function makeFilmShoot() {
+  const g = new THREE.Group();
+  const black = toon("#2a2a3a");
+  const uniform = { shirt: "#f4f4f8", pants: "#6e7d9c" }; // white shirt, grey trousers (SMA uniform)
+  // Two actors facing each other
+  const a1 = makeStandingPerson({ ...uniform, skin: 1, hair: 0 });
+  a1.position.set(-0.17, 0, 0);
+  a1.rotation.y = Math.PI / 2;
+  const a2 = makeStandingPerson({ shirt: "#f4f4f8", pants: "#6e7d9c", skin: 0, hijab: "#f4f4f8" });
+  a2.position.set(0.17, 0, 0);
+  a2.rotation.y = -Math.PI / 2;
+  g.add(a1, a2);
+  // Camera on a tripod, and the camera operator behind it
+  const cam = new THREE.Group();
+  for (const a of [0, 2.1, 4.2]) cam.add(tube(v(0, 0.34, 0), v(Math.cos(a) * 0.07, 0, Math.sin(a) * 0.07), 0.006, 0.006, black, 5));
+  cam.add(mesh(new THREE.BoxGeometry(0.06, 0.06, 0.1), black, 0, 0.37, 0));
+  cam.add(tube(v(0, 0.37, -0.05), v(0, 0.37, -0.1), 0.022, 0.026, black, 10));
+  const rec = mesh(new THREE.SphereGeometry(0.008, 6, 5), basic("#ff3b3b"), 0.02, 0.405, 0.03);
+  cam.add(rec);
+  cam.position.set(0, 0, 0.42);
+  g.add(cam);
+  const op = makeStandingPerson({ shirt: "#2f7a4f", pants: "#2a2a3a", skin: 2, hair: 1 });
+  op.position.set(0, 0, 0.56);
+  op.rotation.y = Math.PI;
+  op.userData.arms.l.rotation.x = -1.2;
+  op.userData.arms.r.rotation.x = -1.2;
+  g.add(op);
+  // Boom mic held over the actors
+  const boomGuy = makeStandingPerson({ shirt: "#ffb36b", pants: "#3f4a7a", skin: 3, hair: 2 });
+  boomGuy.position.set(0.42, 0, 0.22);
+  boomGuy.rotation.y = -2.2;
+  boomGuy.userData.arms.l.rotation.x = -2.6;
+  boomGuy.userData.arms.r.rotation.x = -2.6;
+  g.add(boomGuy);
+  g.add(tube(v(0.42, 0.66, 0.2), v(0.0, 0.72, 0.02), 0.006, 0.006, toon("#9ea3bd"), 5));
+  const mic = mesh(new THREE.CapsuleGeometry(0.016, 0.05, 4, 8), toon("#5a5a6e"), 0, 0.69, 0.02);
+  mic.rotation.z = Math.PI / 2;
+  g.add(mic);
+  // Clapperboard kid
+  const clap = makeStandingPerson({ shirt: "#f4f4f8", pants: "#6e7d9c", skin: 0, hijab: "#5fae7a" });
+  clap.position.set(-0.3, 0, 0.3);
+  clap.rotation.y = 0.9;
+  g.add(clap);
+  const board = new THREE.Group();
+  board.add(mesh(new THREE.BoxGeometry(0.08, 0.06, 0.008), black, 0, 0, 0));
+  const hinge = new THREE.Group();
+  hinge.position.set(-0.04, 0.037, 0);
+  const st = mesh(new THREE.BoxGeometry(0.08, 0.014, 0.01), toon("#ffffff"), 0.04, 0, 0);
+  hinge.add(st);
+  board.add(hinge);
+  board.position.set(0, -0.2, 0.05);
+  clap.userData.arms.r.add(board);
+  clap.userData.arms.r.rotation.x = -1.3;
+  return {
+    group: g,
+    update(t) {
+      // Actors talk with their hands; the clapper snaps every few seconds.
+      a1.userData.arms.l.rotation.x = -0.4 - Math.max(0, Math.sin(t * 2.3)) * 0.6;
+      a2.userData.arms.r.rotation.x = -0.4 - Math.max(0, Math.sin(t * 2.3 + 2)) * 0.6;
+      a1.userData.head.rotation.x = Math.sin(t * 3) * 0.08;
+      a2.userData.head.rotation.x = Math.sin(t * 3 + 1) * 0.08;
+      const c = (t % 4) / 4;
+      hinge.rotation.z = c < 0.85 ? 0.5 : 0.5 * (1 - (c - 0.85) / 0.05) * (c < 0.9 ? 1 : 0);
+      rec.visible = Math.sin(t * 6) > 0;
+    },
+  };
+}
+
+// --- Tokyo: ping pong ---
+export function makePingPong() {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.BoxGeometry(1.0, 0.02, 0.6), toon("#b9b3dc"), 0, 0.005, 0));
+  const top = toon("#2f5fb0");
+  g.add(mesh(new THREE.BoxGeometry(0.56, 0.02, 0.32), top, 0, 0.2, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.56, 0.004, 0.006), basic("#ffffff"), 0, 0.211, 0));
+  for (const [x, z] of [[-0.28, -0.16], [0.28, -0.16], [-0.28, 0.16], [0.28, 0.16]]) {
+    g.add(mesh(new THREE.BoxGeometry(0.004, 0.004, 0.32), basic("#ffffff"), x * 0.99, 0.211, 0));
+    g.add(mesh(new THREE.BoxGeometry(0.56, 0.004, 0.004), basic("#ffffff"), 0, 0.211, z * 0.99));
+  }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    g.add(tube(v(sx * 0.24, 0, sz * 0.13), v(sx * 0.24, 0.19, sz * 0.13), 0.01, 0.01, toon("#5a5a6e"), 6));
+  }
+  g.add(mesh(new THREE.BoxGeometry(0.008, 0.05, 0.36), toon("#f4f4f8"), 0, 0.235, 0));
+  const players = [];
+  for (const [sx, shirt, skin, hair] of [[-1, "#ff8f8f", 0, 1], [1, "#ffe07a", 1, 0]]) {
+    const p = makeStandingPerson({ shirt, pants: "#2a2a3a", skin, hair });
+    p.position.set(sx * 0.42, 0, 0);
+    p.rotation.y = -sx * Math.PI / 2;
+    const paddle = new THREE.Group();
+    paddle.add(mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.008, 12), toon("#e23b3b"), 0, -0.21, 0.02));
+    paddle.children[0].rotation.x = Math.PI / 2;
+    p.userData.arms.r.add(paddle);
+    g.add(p);
+    players.push(p);
+  }
+  const ball = mesh(new THREE.SphereGeometry(0.014, 8, 6), basic("#ffffff"), 0, 0.3, 0);
+  g.add(ball);
+  return {
+    group: g,
+    colliders: [
+      { type: "box", x: 0, z: 0, hx: 0.3, hz: 0.18 },
+      { type: "circle", x: -0.42, z: 0, r: 0.07 },
+      { type: "circle", x: 0.42, z: 0, r: 0.07 },
+    ],
+    reserve: 0.6,
+    update(t) {
+      const period = 0.9;
+      const ph = (t / period) % 2; // 0..1 left→right, 1..2 right→left
+      const dirSign = ph < 1 ? 1 : -1;
+      const u = ph % 1;
+      const x = dirSign * (-0.36 + 0.72 * u);
+      // Bounce once on the far half of the table
+      const bounceAt = 0.7;
+      const y = u < bounceAt
+        ? 0.21 + 0.12 * Math.sin((u / bounceAt) * Math.PI) + (1 - u / bounceAt) * 0.04
+        : 0.21 + 0.1 * Math.sin(((u - bounceAt) / (1 - bounceAt)) * Math.PI * 0.6);
+      ball.position.set(x, y, Math.sin(t * 1.3) * 0.08);
+      players.forEach((p, i) => {
+        const hitting = (i === 0 ? dirSign < 0 : dirSign > 0) && u > 0.75;
+        p.userData.arms.r.rotation.x = -0.9 - (hitting ? (u - 0.75) * 4 : 0);
+        p.userData.arms.r.rotation.z = 0.3;
+      });
+    },
+  };
+}
+
+// --- Bandung: badminton ---
+export function makeBadminton() {
+  const g = new THREE.Group();
+  const W = 0.7;
+  const D = 0.32;
+  g.add(makeCourt(W * 2, D * 2, "#3f9f6f", [...rect(W, D), ...rect(W, D * 0.8), [0, -D, 0, D], [-W * 0.3, 0, -W, 0], [W * 0.3, 0, W, 0]]));
+  const netMat = toon("#f4f4f8");
+  for (const sz of [-1, 1]) g.add(tube(v(0, 0, sz * (D + 0.04)), v(0, 0.32, sz * (D + 0.04)), 0.008, 0.008, toon("#5a5a6e"), 6));
+  g.add(mesh(new THREE.BoxGeometry(0.004, 0.1, D * 2 + 0.08), new THREE.MeshBasicMaterial({ color: "#2a2a3a", transparent: true, opacity: 0.45 }), 0, 0.26, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.008, 0.012, D * 2 + 0.08), netMat, 0, 0.31, 0));
+  const players = [];
+  for (const [sx, shirt, skin, extra] of [[-1, "#5d5ef8", 2, { hair: 0 }], [1, "#ff6b9a", 0, { hijab: "#2a2a3a" }]]) {
+    const p = makeStandingPerson({ shirt, pants: "#2a2a3a", skin, ...extra });
+    p.rotation.y = -sx * Math.PI / 2;
+    const racket = new THREE.Group();
+    racket.add(tube(v(0, -0.18, 0), v(0, -0.18, 0.12), 0.004, 0.004, toon("#2a2a3a"), 4));
+    const head = mesh(new THREE.TorusGeometry(0.035, 0.005, 4, 14), toon("#2a2a3a"), 0, -0.18, 0.16);
+    racket.add(head);
+    p.userData.arms.r.add(racket);
+    g.add(p);
+    players.push({ p, sx });
+  }
+  const shuttle = new THREE.Group();
+  shuttle.add(mesh(new THREE.SphereGeometry(0.01, 8, 6), basic("#ffffff")));
+  const skirt = mesh(new THREE.ConeGeometry(0.018, 0.035, 8, 1, true), basic("#ffffff"), 0, 0, 0);
+  skirt.geometry.translate(0, 0.02, 0);
+  shuttle.add(skirt);
+  g.add(shuttle);
+  return {
+    group: g,
+    colliders: [
+      { type: "box", x: 0, z: 0, hx: 0.03, hz: D + 0.06 },
+    ],
+    reserve: 0.85,
+    update(t) {
+      const period = 1.4;
+      const ph = (t / period) % 2;
+      const dir = ph < 1 ? 1 : -1;
+      const u = ph % 1;
+      const x0 = -0.5 * dir;
+      const x = x0 + dir * u;
+      const z = Math.sin(t * 0.9) * 0.12;
+      const y = 0.42 + 0.35 * Math.sin(u * Math.PI);
+      shuttle.position.set(x, y, z);
+      // Cork leads: point the skirt back along the flight
+      shuttle.rotation.z = dir * (Math.PI / 2 - (u - 0.5) * 2.2);
+      for (const { p, sx } of players) {
+        // Shuffle to where the shuttle will land and swing overhead
+        const comingToMe = (dir > 0) === (sx > 0);
+        p.position.set(sx * 0.5, 0, THREE.MathUtils.lerp(p.position.z, comingToMe ? z : 0, 0.05));
+        const swing = comingToMe && u > 0.8 ? (u - 0.8) * 5 : 0;
+        p.userData.arms.r.rotation.x = -2.4 + swing * 1.6;
+        p.userData.arms.l.rotation.x = -0.6;
+      }
+    },
+  };
+}
+
+// --- Aichi: futsal ---
+export function makeFutsal() {
+  const g = new THREE.Group();
+  const W = 0.85;
+  const D = 0.5;
+  const lines = [...rect(W, D), [0, -D, 0, D]];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const b = ((i + 1) / 16) * Math.PI * 2;
+    lines.push([Math.cos(a) * 0.14, Math.sin(a) * 0.14, Math.cos(b) * 0.14, Math.sin(b) * 0.14]);
+  }
+  for (const sx of [-1, 1]) lines.push(...[[sx * W, -0.2, sx * (W - 0.22), -0.12], [sx * (W - 0.22), -0.12, sx * (W - 0.22), 0.12], [sx * (W - 0.22), 0.12, sx * W, 0.2]]);
+  g.add(makeCourt(W * 2, D * 2, "#3f6fbf", lines, "#ff9f5a"));
+  // Goals
+  const white = toon("#ffffff");
+  for (const sx of [-1, 1]) {
+    const x = sx * (W + 0.01);
+    g.add(tube(v(x, 0, -0.13), v(x, 0.17, -0.13), 0.008, 0.008, white, 6));
+    g.add(tube(v(x, 0, 0.13), v(x, 0.17, 0.13), 0.008, 0.008, white, 6));
+    g.add(tube(v(x, 0.17, -0.13), v(x, 0.17, 0.13), 0.008, 0.008, white, 6));
+    g.add(mesh(new THREE.BoxGeometry(0.08, 0.16, 0.26), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.3 }), x + sx * 0.04, 0.085, 0));
+  }
+  // Two teams of three (plus keepers)
+  const players = [];
+  const team = (shirt, sx) => [[0.65, 0], [0.3, -0.22], [0.25, 0.2], [0.05, 0.02]].forEach(([hx, hz], i) => {
+    const keeperShirt = sx > 0 ? "#ffe07a" : "#9be3b0";
+    const p = makeStandingPerson({
+      shirt: i === 0 ? keeperShirt : shirt,
+      pants: i === 0 ? "#2a2a3a" : "#ffffff",
+      skin: i + (sx > 0 ? 1 : 0),
+      hair: i,
+    });
+    p.userData.home = new THREE.Vector2(sx * hx, hz);
+    p.userData.sx = sx;
+    p.userData.keeper = i === 0;
+    g.add(p);
+    players.push(p);
+  });
+  team("#e23b3b", -1);
+  team("#f4f4f8", 1);
+  const ball = mesh(new THREE.IcosahedronGeometry(0.025, 1), toon("#ffffff"), 0, 0.03, 0);
+  g.add(ball);
+  const target = new THREE.Vector2();
+  return {
+    group: g,
+    colliders: [-1, 1].map((sx) => ({ type: "box", x: sx * (W + 0.05), z: 0, hx: 0.05, hz: 0.15 })),
+    reserve: 1.1,
+    update(t) {
+      // The ball wanders around the pitch; players drift toward it from their
+      // positions, keepers stay on their line.
+      const bx = Math.sin(t * 0.55) * 0.62 + Math.sin(t * 1.7) * 0.1;
+      const bz = Math.sin(t * 0.83 + 1) * 0.3;
+      ball.position.set(bx, 0.03, bz);
+      ball.rotation.z = -t * 6;
+      for (const p of players) {
+        const h = p.userData.home;
+        if (p.userData.keeper) target.set(h.x, THREE.MathUtils.clamp(bz, -0.12, 0.12));
+        else target.set(h.x * 0.6 + bx * 0.4, h.y * 0.6 + bz * 0.4);
+        p.position.x += (target.x - p.position.x) * 0.06;
+        p.position.z += (target.y - p.position.z) * 0.06;
+        p.rotation.y = Math.atan2(bx - p.position.x, bz - p.position.z);
+        const run = Math.sin(t * 9 + h.x * 10);
+        p.userData.arms.l.rotation.x = run * 0.6;
+        p.userData.arms.r.rotation.x = -run * 0.6;
+      }
     },
   };
 }

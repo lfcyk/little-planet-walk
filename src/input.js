@@ -3,6 +3,9 @@ export class Input {
     this.keys = new Set();
     this.pressed = new Set(); // keys pressed since the last consumePress()
     this.wheelDelta = 0;
+    // Analog values from the on-screen joystick (touch devices), -1..1.
+    this.touchFwd = 0;
+    this.touchTurn = 0;
 
     this.onKeyDown = (e) => {
       if (
@@ -41,10 +44,21 @@ export class Input {
   }
 
   movement() {
+    const clamp = (x) => Math.max(-1, Math.min(1, x));
     return {
-      fwd: this.forward - this.backward,
-      turn: this.turnRight - this.turnLeft,
+      fwd: clamp(this.forward - this.backward + this.touchFwd),
+      turn: clamp(this.turnRight - this.turnLeft + this.touchTurn),
     };
+  }
+
+  /** Simulate a single key press (used by the on-screen buttons). */
+  press(code) {
+    this.pressed.add(code);
+  }
+
+  /** Add zoom from a pinch gesture (same units as the mouse wheel). */
+  addZoom(delta) {
+    this.wheelDelta += delta;
   }
 
   /** True once per key press (not while held). */

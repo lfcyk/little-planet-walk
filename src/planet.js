@@ -20,6 +20,9 @@ import {
   makeDeepSeaAquarium,
   makeBosscha,
   makeBoardGameMeetup,
+  makePingPong,
+  makeBadminton,
+  makeFutsal,
   makeYokohama,
 } from "./landmarks.js";
 
@@ -661,6 +664,7 @@ export function createPlanet() {
   placeLandmark(makeSkytree(), tT + 0.05 * K, ROAD_HALF + 0.75);
   // The Yamanote line: an elevated loop set back from the road.
   placeLandmark(makeYamanoteLoop(), tT + 0.3 / R, -(ROAD_HALF + 2.55));
+  placeLandmark(makePingPong(), tT + 2.4 / R, ROAD_HALF + 0.7);
   for (const [dt, lat] of [[-0.1, -0.85], [0.1, -0.9], [0.28, 0.85]]) {
     placeLandmark(makeSakura(rng), tT + dt * K, lat);
   }
@@ -757,11 +761,13 @@ export function createPlanet() {
   placeLandmark(makeGedungSate(), bT, ROAD_HALF + 1.25);
   // Bosscha Observatory across the road, a little further on.
   placeLandmark(makeBosscha(), bT + 2.1 / R, -(ROAD_HALF + 0.95));
+  placeLandmark(makeBadminton(), bT - 1.9 / R, ROAD_HALF + 0.75, "along");
 
   // 5. Aichi — Kariya castle turret with sakura, and a board game meetup.
   const gT = AREAS[4].t;
   placeLandmark(makeKariyaTurret(), gT, -(ROAD_HALF + 0.8));
   placeLandmark(makeBoardGameMeetup(rng), gT + 2.1 / R, ROAD_HALF + 0.98);
+  placeLandmark(makeFutsal(), gT - 2.1 / R, ROAD_HALF + 0.95, "along");
   for (const [dt, lat] of [[-0.2, -0.85], [0.18, -0.85], [0.05, 0.85], [-0.1, 0.9]]) {
     placeLandmark(makeSakura(rng), gT + dt * K, lat);
   }

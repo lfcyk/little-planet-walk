@@ -4,6 +4,7 @@ import { Character } from "./character.js";
 import { Input } from "./input.js";
 import { FollowCamera } from "./camera.js";
 import { JOURNEY } from "./journey.js";
+import { isTouchDevice, setupTouchControls } from "./touch.js";
 
 const container = document.getElementById("app");
 
@@ -18,7 +19,8 @@ const camera = new THREE.PerspectiveCamera(
   500
 );
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// Phones: cap the resolution a bit lower to keep the frame rate up.
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
@@ -95,7 +97,7 @@ const showChapter = (name) => {
 const SUN_DIR = new THREE.Vector3(40, 30, 25).normalize();
 const shadowLight = new THREE.DirectionalLight("#ffffff", 0.001);
 shadowLight.castShadow = true;
-shadowLight.shadow.mapSize.set(2048, 2048);
+shadowLight.shadow.mapSize.setScalar(isTouchDevice ? 1024 : 2048);
 shadowLight.shadow.camera.left = -3;
 shadowLight.shadow.camera.right = 3;
 shadowLight.shadow.camera.top = 3;
@@ -113,6 +115,7 @@ const PARKED_BIKE_RADIUS = 0.14;
 const MOUNT_DISTANCE = 0.6;
 
 const input = new Input();
+const touch = setupTouchControls(input);
 const followCam = new FollowCamera(camera, {
   distance: 4.0,
   lookHeight: 0.7,
@@ -162,7 +165,13 @@ function toggleBike() {
 // Autopilot: at the start the Vespa rides the road by itself at a steady,
 // unhurried pace (time to read each chapter). F takes over (free roam),
 // R hands control back to the autopilot from the nearest point of the road.
-const AUTO_SPEED = 1.6;
+// Slow down through each city so there's time to read its chapter card and
+// look around, then pick up a little speed on the road to the next one.
+const AUTO_SPEED_CITY = 0.65;
+const AUTO_SPEED_ROAD = 1.6;
+let autoSpeed = 0;
+// Wait a moment at the start so the first chapter can be read before setting off.
+let autoStartDelay = 3;
 const AUTO_LANE = 0.2; // keep to the left lane (Indonesia and Japan drive on the left)
 const ROAD_N = road.dirs.length;
 let autopilot = true;
@@ -210,7 +219,10 @@ function animate() {
   if (autopilot) {
     // Advance along the road at a constant speed and steer toward a point ahead.
     const segLen = road.dirs[Math.floor(roadS) % ROAD_N].angleTo(road.dirs[(Math.floor(roadS) + 1) % ROAD_N]) * R;
-    roadS = (roadS + (AUTO_SPEED * dt) / segLen) % ROAD_N;
+    autoStartDelay = Math.max(0, autoStartDelay - dt);
+    const targetSpeed = autoStartDelay > 0 ? 0 : currentArea ? AUTO_SPEED_CITY : AUTO_SPEED_ROAD;
+    autoSpeed += (targetSpeed - autoSpeed) * (1 - Math.exp(-1.5 * dt));
+    roadS = (roadS + (autoSpeed * dt) / segLen) % ROAD_N;
     roadPoint(roadS, autoTarget);
     // Glide onto the lane (smoothly, in case we were just handed back control).
     charPos.lerp(autoTarget, 1 - Math.exp(-6 * dt)).setLength(R);
@@ -219,7 +231,7 @@ function animate() {
     charUp.copy(charPos).normalize();
     autoAhead.addScaledVector(charUp, -autoAhead.dot(charUp)).normalize();
     facing.lerp(autoAhead, 1 - Math.exp(-8 * dt)).normalize();
-    fwd = AUTO_SPEED / RIDE_SPEED;
+    fwd = autoSpeed / RIDE_SPEED;
     turn = 0;
   }
   const SPEED = riding ? RIDE_SPEED : WALK_SPEED;
@@ -258,6 +270,17 @@ function animate() {
       : nearBike
         ? "F  ride Vespa"
         : "";
+  // Touch: the same actions as on-screen buttons, joystick only in free roam.
+  touch.setActions(
+    autopilot
+      ? [{ code: "KeyF", label: "Free roam" }]
+      : riding
+        ? [{ code: "KeyF", label: "Get off" }, { code: "KeyR", label: "Autopilot" }]
+        : nearBike
+          ? [{ code: "KeyF", label: "Ride Vespa" }]
+          : []
+  );
+  touch.setJoystick(!autopilot);
   promptEl.classList.toggle("show", riding || nearBike);
 
   // Area banner: the name of the area you're in, if any.
@@ -265,11 +288,14 @@ function animate() {
   for (const a of areas) {
     if (charPos.angleTo(a.dir) * R < 2.6) area = a.name;
   }
+  // The card stays up after you leave a city, until the next city replaces it,
+  // so there's the whole ride in between to finish reading.
   if (area !== currentArea) {
     currentArea = area;
-    if (area) showChapter(area);
-    else chapterDots.forEach((d) => d.classList.remove("here"));
-    areaEl.classList.toggle("show", !!area);
+    if (area) {
+      showChapter(area);
+      areaEl.classList.add("show");
+    }
   }
 
   charUp.copy(charPos).normalize();
@@ -310,14 +336,31 @@ function animate() {
   renderer.render(scene, camera);
 }
 
+// On tall (portrait) screens widen the vertical FOV so the sides of the road
+// stay in view, as if the screen were at least 3:4.
+const BASE_FOV = camera.fov;
+function fitFov() {
+  const minAspect = 0.75;
+  if (camera.aspect >= minAspect) {
+    camera.fov = BASE_FOV;
+    return;
+  }
+  const halfH = Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2)) * (minAspect / camera.aspect);
+  camera.fov = Math.min(95, THREE.MathUtils.radToDeg(2 * Math.atan(halfH)));
+}
+fitFov();
+camera.updateProjectionMatrix();
+
 function onResize() {
   camera.aspect = window.innerWidth / window.innerHeight;
+  fitFov();
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 }
 window.addEventListener("resize", onResize);
 
 animate();
+
 
 
 

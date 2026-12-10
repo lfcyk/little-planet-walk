@@ -179,3 +179,145 @@ body {
   opacity: 1;
   transform: translateY(0);
 }
+
+/* ------------------------------------------------------------------ Touch */
+
+html,
+body {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#touch {
+  display: none;
+}
+
+body.touch #touch {
+  display: block;
+}
+
+body.touch #prompt,
+body.touch #hud .hint {
+  display: none;
+}
+
+#touch .stick {
+  position: fixed;
+  left: calc(28px + env(safe-area-inset-left));
+  bottom: calc(28px + env(safe-area-inset-bottom));
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  background: rgba(10, 14, 36, 0.45);
+  border: 2px solid rgba(141, 180, 255, 0.35);
+  display: none;
+  touch-action: none;
+}
+
+#touch .stick.show {
+  display: block;
+}
+
+#touch .knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border-radius: 50%;
+  background: rgba(232, 237, 255, 0.85);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+#touch .action {
+  position: fixed;
+  right: calc(24px + env(safe-area-inset-right));
+  min-width: 112px;
+  padding: 14px 18px;
+  border: none;
+  border-radius: 999px;
+  font-family: "Fredoka", "Comic Sans MS", sans-serif;
+  font-weight: 600;
+  font-size: 17px;
+  color: #1a1f3d;
+  display: none;
+  touch-action: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+#touch .action.show {
+  display: block;
+}
+
+#touch .action:active {
+  transform: scale(0.95);
+}
+
+#touch .primary {
+  bottom: calc(32px + env(safe-area-inset-bottom));
+  background: #ffe07a;
+}
+
+#touch .secondary {
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  background: #8db4ff;
+}
+
+/* ------------------------------------------------------ Small screens */
+
+@media (max-width: 700px) {
+  #hud {
+    padding: calc(12px + env(safe-area-inset-top)) 14px 0;
+    gap: 4px;
+  }
+
+  #hud .title {
+    font-size: 20px;
+  }
+
+  #hud .subtitle {
+    margin-top: -4px;
+    font-size: 13px;
+  }
+
+  #chapters {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    font-size: 11px;
+  }
+
+  #chapters .dot {
+    padding: 1px 6px;
+  }
+
+  /* The chapter card sits under the title, full width. */
+  #area {
+    top: calc(104px + env(safe-area-inset-top));
+    left: 12px;
+    right: 12px;
+    width: auto;
+    padding: 10px 14px 8px;
+  }
+
+  #area .place {
+    font-size: 20px;
+  }
+
+  #area .years {
+    font-size: 12px;
+  }
+
+  #area .story-title {
+    margin-top: 4px;
+    font-size: 14px;
+  }
+
+  #area .lines {
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+}
