@@ -1,6 +1,7 @@
 export class Input {
   constructor() {
     this.keys = new Set();
+    this.pressed = new Set(); // keys pressed since the last consumePress()
     this.wheelDelta = 0;
 
     this.onKeyDown = (e) => {
@@ -11,6 +12,7 @@ export class Input {
       ) {
         e.preventDefault();
       }
+      if (!e.repeat) this.pressed.add(e.code);
       this.keys.add(e.code);
     };
 
@@ -43,6 +45,13 @@ export class Input {
       fwd: this.forward - this.backward,
       turn: this.turnRight - this.turnLeft,
     };
+  }
+
+  /** True once per key press (not while held). */
+  consumePress(code) {
+    const hit = this.pressed.has(code);
+    this.pressed.delete(code);
+    return hit;
   }
 
   consumeWheel() {

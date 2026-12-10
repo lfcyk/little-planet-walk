@@ -54,3 +54,25 @@ body {
   font-weight: 700;
   color: #8db4ff;
 }
+
+#prompt {
+  position: fixed;
+  left: 50%;
+  bottom: 40px;
+  transform: translate(-50%, 8px);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(10, 14, 36, 0.7);
+  font-family: "Fredoka", "Comic Sans MS", sans-serif;
+  font-weight: 600;
+  font-size: 16px;
+  white-space: pre;
+  opacity: 0;
+  transition: opacity 0.2s, transform 0.2s;
+  pointer-events: none;
+}
+
+#prompt.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}

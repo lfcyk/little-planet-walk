@@ -174,16 +174,17 @@ function makeTree(rng) {
     blob.scale.set(1, 0.9, 1);
     g.add(blob);
   }
-  g.scale.setScalar(0.7 + rng() * 0.35);
+  const scale = 0.7 + rng() * 0.35;
+  g.scale.setScalar(scale);
+  g.userData.solidR = 0.18 * scale; // trunk plus a little leeway for the leaves
   return g;
 }
 
 function makeRock(rng) {
-  const rock = new THREE.Mesh(
-    new THREE.DodecahedronGeometry(0.15 + rng() * 0.2, 0),
-    makeToon("#6a6bd0")
-  );
+  const size = 0.15 + rng() * 0.2;
+  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(size, 0), makeToon("#6a6bd0"));
   rock.scale.y = 0.7 + rng() * 0.4;
+  rock.userData.solidR = size * 0.9;
   return rock;
 }
 
@@ -421,7 +422,14 @@ function makeSea(rng) {
   });
   const sea = new THREE.Mesh(geo, mat);
   orientToSurface(sea, SEA_DIR);
-  return { mesh: sea, material: mat };
+  // Same shoreline as the shader, for collisions (angle from the sea center).
+  const shoreAt = (az) =>
+    SEA_SHORE *
+    (1 +
+      0.1 * Math.sin(2 * az + phases.x) +
+      0.06 * Math.sin(3 * az + phases.y) +
+      0.03 * Math.sin(7 * az + phases.z));
+  return { mesh: sea, material: mat, shoreAt };
 }
 
 // ---------------------------------------------------------------------------
@@ -488,6 +496,9 @@ export function createPlanet() {
     }
     return true;
   };
+  // Solid things the rider bumps into: circles (trees, lamps...) and boxes (houses).
+  const circles = []; // { dir, r }
+  const boxes = []; // { dir, x, z, hx, hz }
   const scatter = (count, r, make, tries = 400) => {
     const g = new THREE.Group();
     let made = 0;
@@ -500,6 +511,7 @@ export function createPlanet() {
       obj.position.copy(dir).multiplyScalar(R);
       g.add(obj);
       placed.push({ dir, r });
+      if (obj.userData.solidR) circles.push({ dir, r: obj.userData.solidR });
       made++;
     }
     return g;
@@ -541,6 +553,9 @@ export function createPlanet() {
     house.position.copy(dir).multiplyScalar(R);
     houses.add(house);
     placed.push({ dir, r: HOUSE_R * scale * 1.6 });
+    const hz = new THREE.Vector3(0, 0, 1).applyQuaternion(house.quaternion);
+    const hx = new THREE.Vector3(1, 0, 0).applyQuaternion(house.quaternion);
+    boxes.push({ dir, x: hx, z: hz, hx: (0.6 + 0.12) * scale, hz: (0.5 + 0.12) * scale });
 
     // Footpath from the front door to the road's edge.
     const fwd = toRoad.addScaledVector(dir, -toRoad.dot(dir)).normalize();
@@ -563,6 +578,7 @@ export function createPlanet() {
     lamp.position.copy(dir).multiplyScalar(R);
     lamps.add(lamp);
     placed.push({ dir, r: 0.1 });
+    circles.push({ dir, r: 0.05 });
   }
   group.add(lamps);
 
@@ -570,11 +586,14 @@ export function createPlanet() {
   const hillMat = makeToon("#6e6fff");
   group.add(
     scatter(5, 0.8, () => {
-      const hill = new THREE.Mesh(new THREE.SphereGeometry(0.5 + rng() * 0.4, 16, 16), hillMat);
+      const rad = 0.5 + rng() * 0.4;
+      const hill = new THREE.Mesh(new THREE.SphereGeometry(rad, 16, 16), hillMat);
       hill.scale.y = 0.4;
       hill.position.y = -0.15;
       const g = new THREE.Group();
       g.add(hill);
+      // Footprint where the squashed dome meets the ground.
+      g.userData.solidR = Math.sqrt(rad * rad - (0.15 / 0.4) ** 2);
       return g;
     })
   );
@@ -644,5 +663,100 @@ export function createPlanet() {
     boat.position.copy(dir).multiplyScalar(R + 0.02 + Math.sin(time * 2.1) * 0.012);
   }
 
-  return { group, radius: R, clouds, moons, update };
+  // Props cast real shadows (the rider's shadow light picks them up nearby).
+  group.traverse((o) => {
+    if (o.isMesh && o.material && o.material.isMeshToonMaterial) o.castShadow = true;
+  });
+  ground.castShadow = false;
+  clouds.traverse((o) => (o.castShadow = false));
+  moons.traverse((o) => (o.castShadow = false));
+
+  // Invisible shell just above the ground/road/sea that only shows shadows.
+  const shadowShell = new THREE.Mesh(
+    new THREE.SphereGeometry(R + 0.045, 160, 120),
+    new THREE.ShadowMaterial({ color: "#1b1c5e", opacity: 0.45, depthWrite: false })
+  );
+  shadowShell.receiveShadow = true;
+  shadowShell.renderOrder = 1;
+  group.add(shadowShell);
+
+  const seaInv = sea.mesh.quaternion.clone().invert();
+  const tmp = new THREE.Vector3();
+  const axis = new THREE.Vector3();
+
+  /**
+   * Push `pos` (a point on the surface, length R) out of every solid thing it
+   * overlaps, so the rider slides along walls instead of passing through.
+   * Returns what was hit last ("circle" | "box" | "sea"), or false.
+   */
+  function collide(pos, riderR) {
+    const dir = pos.clone().normalize();
+    let hit = false;
+
+    // A few relaxation passes so tight gaps (tree beside a house corner) settle.
+    for (let pass = 0; pass < 4; pass++) {
+      const before = hit;
+      hit = false;
+      for (const c of circles) {
+        const min = (c.r + riderR) / R;
+        const ang = dir.angleTo(c.dir);
+        if (ang >= min) continue;
+        hit = "circle";
+        axis.crossVectors(c.dir, dir);
+        if (axis.lengthSq() < 1e-12) axis.set(1, 0, 0).cross(c.dir);
+        axis.normalize();
+        dir.copy(c.dir).applyAxisAngle(axis, min);
+      }
+
+      for (const b of boxes) {
+        if (dir.dot(b.dir) < 0.9) continue;
+        // Gnomonic projection onto the house's tangent plane — the exact inverse
+        // of how the pushed-out point is rebuilt below.
+        const k = R / dir.dot(b.dir);
+        const lx = dir.dot(b.x) * k;
+        const lz = dir.dot(b.z) * k;
+        const cx = THREE.MathUtils.clamp(lx, -b.hx, b.hx);
+        const cz = THREE.MathUtils.clamp(lz, -b.hz, b.hz);
+        const dx = lx - cx;
+        const dz = lz - cz;
+        const d = Math.hypot(dx, dz);
+        if (d >= riderR) continue;
+        hit = "box";
+        let nx, nz;
+        if (d > 1e-6) {
+          nx = cx + (dx / d) * riderR;
+          nz = cz + (dz / d) * riderR;
+        } else if (b.hx - Math.abs(lx) < b.hz - Math.abs(lz)) {
+          nx = Math.sign(lx || 1) * (b.hx + riderR);
+          nz = lz;
+        } else {
+          nx = lx;
+          nz = Math.sign(lz || 1) * (b.hz + riderR);
+        }
+        dir.copy(b.dir).addScaledVector(b.x, nx / R).addScaledVector(b.z, nz / R).normalize();
+      }
+
+      // Water: keep the rider on the beach side of the waterline.
+      tmp.copy(dir).applyQuaternion(seaInv);
+      const a = Math.acos(THREE.MathUtils.clamp(tmp.y, -1, 1));
+      if (a < SEA_MAX) {
+        const az = Math.atan2(tmp.z, tmp.x);
+        const limit = sea.shoreAt(az) + (riderR * 0.5) / R;
+        if (a < limit) {
+          hit = "sea";
+          tmp.set(Math.sin(limit) * Math.cos(az), Math.cos(limit), Math.sin(limit) * Math.sin(az));
+          dir.copy(tmp).applyQuaternion(sea.mesh.quaternion);
+        }
+      }
+      if (!hit) {
+        hit = before;
+        break;
+      }
+    }
+
+    pos.copy(dir).multiplyScalar(R);
+    return hit;
+  }
+
+  return { group, radius: R, clouds, moons, update, collide };
 }

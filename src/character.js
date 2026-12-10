@@ -35,13 +35,6 @@ function placeTube(mesh, from, to) {
   }
 }
 
-/** Static tapered limb between two points (r1 at `from`, r2 at `to`). */
-function makeLimb(from, to, r1, r2, material) {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r2, r1, 1, 10), material);
-  placeTube(mesh, from, to);
-  return mesh;
-}
-
 /**
  * Two-bone IK in 3D: returns the middle joint (elbow / knee) and the reachable
  * end point for a chain A -> B -> C, bending toward `pole`.
@@ -59,14 +52,46 @@ function solveTwoBone(a, c, l1, l2, pole) {
   return { mid, end };
 }
 
+/** Orientation with local +Y = `up` and local +Z = `forward` (made tangent). */
+function surfaceQuaternion(up, forward) {
+  const u = up.clone().normalize();
+  const f = forward.clone().addScaledVector(u, -forward.dot(u));
+  if (f.lengthSq() < 1e-8) f.set(1, 0, 0).addScaledVector(u, -u.x);
+  f.normalize();
+  const right = new THREE.Vector3().crossVectors(u, f).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, u, f));
+}
+
+// Gait / pose constants (character-local units, before the 0.5 root scale).
+const THIGH = 0.34;
+const SHIN = 0.32;
+const UPPER_ARM = 0.25;
+const FOREARM = 0.24;
+const STRIDE = 0.22; // how far each foot swings forward/back while walking
+const STEP_LENGTH = STRIDE * 4; // body travel per full walk cycle
+
+const POSE = {
+  ride: { hip: new THREE.Vector3(0, 0.82, -0.12), lean: 0.38, neck: -0.28 },
+  walk: { hip: new THREE.Vector3(0, 0.68, 0), lean: 0.07, neck: -0.06 },
+};
+const GRIPS = [new THREE.Vector3(-0.19, 0.9, 0.44), new THREE.Vector3(0.19, 0.9, 0.44)];
+const SHOULDERS = [new THREE.Vector3(-0.165, 0.36, 0), new THREE.Vector3(0.165, 0.36, 0)];
+
 /**
- * A simple flat-design human riding a white bicycle.
+ * A flat-design human who can walk, or ride a white bicycle.
  * Local convention: +Y is up, +Z is the direction of travel.
+ * `root` is the person; `bike` is either attached to `root` (riding) or parked
+ * on its own in the scene.
  */
 export class Character {
   constructor() {
     this.root = new THREE.Group();
+    this.bike = new THREE.Group();
     this.wheelAngle = 0;
+    this.walkPhase = 0;
+    this.moving = 0; // 0 = standing still, 1 = walking (smoothed)
+    this.rideBlend = 0; // 0 = walking pose, 1 = riding pose (smoothed)
+    this.riding = false;
     this._build();
   }
 
@@ -86,10 +111,10 @@ export class Character {
 
     this.wheelRear = this._makeWheel(tire, white);
     this.wheelRear.position.copy(hubRear);
-    this.root.add(this.wheelRear);
+    this.bike.add(this.wheelRear);
     this.wheelFront = this._makeWheel(tire, white);
     this.wheelFront.position.copy(hubFront);
-    this.root.add(this.wheelFront);
+    this.bike.add(this.wheelFront);
 
     const crank = new THREE.Vector3(0, WHEEL_R, 0);
     const seat = new THREE.Vector3(0, 0.76, -0.14);
@@ -103,24 +128,24 @@ export class Character {
     frame.add(makeTube(seat, hubRear, 0.025, white));
     frame.add(makeTube(headBot, hubFront, 0.03, white));
     frame.add(makeTube(headTop, headBot, 0.03, white));
-    this.root.add(frame);
+    this.bike.add(frame);
 
     const seatMesh = new THREE.Mesh(
       new THREE.CylinderGeometry(0.11, 0.13, 0.05, 12),
       accent
     );
     seatMesh.position.copy(seat).add(new THREE.Vector3(0, 0.03, 0));
-    this.root.add(seatMesh);
+    this.bike.add(seatMesh);
 
     const barPos = new THREE.Vector3(0, 0.9, 0.44);
-    this.root.add(makeTube(headTop, barPos, 0.025, white));
+    this.bike.add(makeTube(headTop, barPos, 0.025, white));
     const bar = new THREE.Mesh(
       new THREE.CylinderGeometry(0.022, 0.022, 0.42, 8),
       accent
     );
     bar.rotation.z = Math.PI / 2;
     bar.position.copy(barPos);
-    this.root.add(bar);
+    this.bike.add(bar);
 
     this.crank = new THREE.Group();
     this.crank.position.copy(crank);
@@ -129,7 +154,9 @@ export class Character {
       white
     );
     this.crank.add(arm);
-    this.root.add(this.crank);
+    this.bike.add(this.crank);
+    this.root.add(this.bike);
+
     // ---------------------------------------------------------------- Human
     const body = new THREE.Group();
     this.root.add(body);
@@ -137,11 +164,9 @@ export class Character {
     const sock = makeToon("#ffffff");
 
     // Spine: pivots at the hips and leans forward toward the handlebars.
-    const hipCenter = new THREE.Vector3(0, 0.82, -0.12);
     const spine = new THREE.Group();
-    spine.position.copy(hipCenter);
-    spine.rotation.x = 0.38;
     body.add(spine);
+    this.spine = spine;
 
     // Pelvis / hips (wider than deep), in trouser color.
     const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), pants);
@@ -160,11 +185,7 @@ export class Character {
     spine.add(chest);
 
     // Shoulders (rounded deltoids).
-    const shoulderLocal = [
-      new THREE.Vector3(-0.165, 0.36, 0),
-      new THREE.Vector3(0.165, 0.36, 0),
-    ];
-    for (const p of shoulderLocal) {
+    for (const p of SHOULDERS) {
       const delt = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), shirt);
       delt.position.copy(p);
       spine.add(delt);
@@ -173,8 +194,8 @@ export class Character {
     // Neck tilts back so the head looks up the road, not at the ground.
     const neck = new THREE.Group();
     neck.position.set(0, 0.4, 0.0);
-    neck.rotation.x = -0.28;
     spine.add(neck);
+    this.neck = neck;
     const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.08, 10), skin);
     neckMesh.position.y = 0.03;
     neck.add(neckMesh);
@@ -231,39 +252,28 @@ export class Character {
     hairBack.position.set(0, 0.1, -0.035);
     head.add(hairBack);
 
-    // Arms: shoulder -> elbow -> hand on the grips, solved with two-bone IK.
-    spine.updateMatrix();
-    const grips = [new THREE.Vector3(-0.19, 0.9, 0.44), new THREE.Vector3(0.19, 0.9, 0.44)];
-    const UPPER = 0.25;
-    const FORE = 0.24;
-    shoulderLocal.forEach((local, k) => {
-      const sx = k === 0 ? -1 : 1;
-      const shoulder = local.clone().applyMatrix4(spine.matrix);
-      const { mid: elbow, end: wrist } = solveTwoBone(
-        shoulder,
-        grips[k],
-        UPPER,
-        FORE,
-        new THREE.Vector3(sx * 0.5, -1, -0.2)
-      );
-      // Short T-shirt sleeve over the upper arm.
-      const sleeveEnd = shoulder.clone().lerp(elbow, 0.55);
-      body.add(makeLimb(shoulder, sleeveEnd, 0.047, 0.043, shirt));
-      body.add(makeLimb(shoulder, elbow, 0.04, 0.034, skin));
-      body.add(makeLimb(elbow, wrist, 0.033, 0.026, skin));
-      const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 8), skin);
-      elbowJoint.position.copy(elbow);
-      body.add(elbowJoint);
-      // Hand: a small mitten wrapped around the grip.
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), skin);
-      hand.scale.set(0.85, 0.8, 1.2);
-      hand.position.copy(wrist);
-      body.add(hand);
+    // Arms (dynamic): sleeve, upper arm, forearm, elbow and hand per side.
+    const sleeveGeo = new THREE.CylinderGeometry(0.043, 0.047, 1, 10);
+    const upperGeo = new THREE.CylinderGeometry(0.034, 0.04, 1, 10);
+    const foreGeo = new THREE.CylinderGeometry(0.026, 0.033, 1, 10);
+    const elbowGeo = new THREE.SphereGeometry(0.034, 10, 8);
+    const handGeo = new THREE.SphereGeometry(0.036, 10, 8);
+    this.arms = SHOULDERS.map(() => {
+      const arm = {
+        sleeve: new THREE.Mesh(sleeveGeo, shirt),
+        upper: new THREE.Mesh(upperGeo, skin),
+        fore: new THREE.Mesh(foreGeo, skin),
+        elbow: new THREE.Mesh(elbowGeo, skin),
+        hand: new THREE.Mesh(handGeo, skin),
+      };
+      arm.hand.scale.set(0.85, 0.8, 1.2);
+      body.add(arm.sleeve, arm.upper, arm.fore, arm.elbow, arm.hand);
+      return arm;
     });
 
     // Legs (dynamic thigh/shin + shoe, updated every frame).
-    this.hipL = new THREE.Vector3(-0.075, 0.82, -0.1);
-    this.hipR = new THREE.Vector3(0.075, 0.82, -0.1);
+    this.hipL = new THREE.Vector3();
+    this.hipR = new THREE.Vector3();
     const thighGeo = new THREE.CylinderGeometry(0.046, 0.062, 1, 10);
     const shinGeo = new THREE.CylinderGeometry(0.032, 0.044, 1, 10);
     const kneeGeo = new THREE.SphereGeometry(0.046, 10, 8);
@@ -285,15 +295,11 @@ export class Character {
       return leg;
     });
 
-    // Shadow (crisp flat ellipse — solid color, no gradient)
-    const shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.6, 28),
-      new THREE.MeshBasicMaterial({ color: "#3f3f9e" })
-    );
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.scale.set(0.85, 1.85, 1);
-    shadow.position.y = 0.03;
-    this.root.add(shadow);
+    // Every part of the person and bike casts a real shadow.
+    this.root.traverse((o) => {
+      if (o.isMesh) o.castShadow = true;
+    });
+    this.update(0, 0);
   }
 
   _makeWheel(tireMat, whiteMat) {
@@ -315,37 +321,104 @@ export class Character {
     this.root.position.copy(pos);
   }
 
-  /** Point the rider's +Y along `up` and +Z toward `forward`. */
+  /** Point the person's +Y along `up` and +Z toward `forward`. */
   faceDirection(up, forward) {
-    const u = up.clone().normalize();
-    const f = forward.clone();
-    f.addScaledVector(u, -f.dot(u));
-    if (f.lengthSq() < 1e-8) {
-      f.set(1, 0, 0);
-      f.addScaledVector(u, -f.dot(u));
-    }
-    f.normalize();
-    const right = new THREE.Vector3().crossVectors(u, f).normalize();
-    const m = new THREE.Matrix4().makeBasis(right, u, f);
-    this.root.quaternion.setFromRotationMatrix(m);
+    this.root.quaternion.copy(surfaceQuaternion(up, forward));
   }
 
-  /** Advance wheels/pedals and update the legs. `speed` is signed units/s. */
-  update(dt, speed) {
-    this.wheelAngle += (speed / WHEEL_R) * dt;
-    this.wheelRear.rotation.x = this.wheelAngle;
-    this.wheelFront.rotation.x = this.wheelAngle;
-    this.crank.rotation.x = this.wheelAngle;
+  /** Leave the bike standing on its kickstand at `pos`, facing `forward`. */
+  parkBike(scene, pos, up, forward) {
+    this.riding = false;
+    scene.add(this.bike);
+    this.bike.scale.copy(this.root.scale);
+    this.bike.quaternion.copy(surfaceQuaternion(up, forward));
+    this.bike.rotateZ(0.12); // lean on the kickstand
+    this.bike.position.copy(pos);
+  }
 
+  /** Climb on: the bike becomes part of the character again. */
+  mountBike() {
+    this.riding = true;
+    this.root.add(this.bike);
+    this.bike.position.set(0, 0, 0);
+    this.bike.quaternion.identity();
+    this.bike.scale.set(1, 1, 1);
+  }
+
+  /**
+   * Animate for one frame. `speed` is signed world units/s along the heading.
+   * Blends between the walking and riding poses so getting on/off is smooth.
+   */
+  update(dt, speed) {
+    const scale = this.root.scale.x || 1;
+    const k = Math.min(1, dt * 8);
+    this.rideBlend += ((this.riding ? 1 : 0) - this.rideBlend) * k;
+    this.moving += ((Math.abs(speed) > 0.01 ? 1 : 0) - this.moving) * k;
+    const b = this.rideBlend;
+
+    if (this.riding) {
+      this.wheelAngle += (speed / scale / WHEEL_R) * dt;
+      this.wheelRear.rotation.x = this.wheelAngle;
+      this.wheelFront.rotation.x = this.wheelAngle;
+      this.crank.rotation.x = this.wheelAngle;
+    } else {
+      this.walkPhase += ((speed / scale) / STEP_LENGTH) * Math.PI * 2 * dt;
+    }
+
+    // Walk cycle values (left leg leads with sin, right with -sin).
+    const ph = this.walkPhase;
+    const m = this.moving * (1 - b);
+    const bob = 0.012 * Math.cos(2 * ph) * m;
+
+    // Spine pose.
+    const hip = POSE.walk.hip.clone().lerp(POSE.ride.hip, b);
+    hip.y += bob;
+    this.spine.position.copy(hip);
+    this.spine.rotation.x = THREE.MathUtils.lerp(POSE.walk.lean, POSE.ride.lean, b);
+    this.spine.rotation.y = 0.06 * Math.sin(ph) * m; // hips twist with the stride
+    this.neck.rotation.x = THREE.MathUtils.lerp(POSE.walk.neck, POSE.ride.neck, b);
+    this.neck.rotation.y = -this.spine.rotation.y;
+    this.spine.updateMatrix();
+
+    // Legs: pedals when riding, stepping feet when walking.
     const r = 0.09;
     const c = Math.cos(this.wheelAngle);
     const s = Math.sin(this.wheelAngle);
-    // Pedals sit just outside the frame; the ankle is a little above the pedal.
-    const feet = [
+    const pedals = [
       new THREE.Vector3(-0.095, WHEEL_R + r * c + 0.05, r * s),
       new THREE.Vector3(0.095, WHEEL_R - r * c + 0.05, -r * s),
     ];
-    this.legs.forEach((leg, k) => this._placeLeg(leg, feet[k]));
+    [this.hipL, this.hipR].forEach((h, i) => {
+      const sx = i === 0 ? -1 : 1;
+      h.set(sx * 0.075, hip.y, hip.z + 0.02);
+      const sw = i === 0 ? Math.sin(ph) : -Math.sin(ph);
+      const swing = i === 0 ? Math.cos(ph) : -Math.cos(ph); // >0 while moving forward
+      const step = new THREE.Vector3(
+        sx * 0.08,
+        0.07 + 0.07 * Math.max(0, swing) * m,
+        hip.z + STRIDE * sw * m
+      );
+      this._placeLeg(this.legs[i], step.lerp(pedals[i], b));
+    });
+
+    // Arms: swing opposite to the legs when walking, hold the grips when riding.
+    SHOULDERS.forEach((local, i) => {
+      const sx = i === 0 ? -1 : 1;
+      const shoulder = local.clone().applyMatrix4(this.spine.matrix);
+      const sw = i === 0 ? -Math.sin(ph) : Math.sin(ph);
+      const hang = new THREE.Vector3(sx * 0.05, -0.44, 0.03 + 0.14 * sw * m).add(shoulder);
+      const target = hang.lerp(GRIPS[i], b);
+      const pole = new THREE.Vector3(sx * 0.4, 0, -1).lerp(new THREE.Vector3(sx * 0.5, -1, -0.2), b);
+      const { mid: elbow, end: wrist } = solveTwoBone(shoulder, target, UPPER_ARM, FOREARM, pole);
+      const a = this.arms[i];
+      placeTube(a.sleeve, shoulder, shoulder.clone().lerp(elbow, 0.55));
+      placeTube(a.upper, shoulder, elbow);
+      placeTube(a.fore, elbow, wrist);
+      a.elbow.position.copy(elbow);
+      a.hand.position.copy(wrist);
+      a.hand.quaternion.copy(a.fore.quaternion);
+      a.hand.rotateX(Math.PI / 2);
+    });
   }
 
   /** Two-bone IK: thigh (hip->knee) and shin (knee->ankle), knee forward. */
@@ -354,8 +427,8 @@ export class Character {
     const { mid: knee, end: ankle } = solveTwoBone(
       leg.hip,
       foot,
-      0.34,
-      0.32,
+      THIGH,
+      SHIN,
       new THREE.Vector3(sx * 0.12, 0.15, 1)
     );
     placeTube(leg.thigh, leg.hip, knee);
