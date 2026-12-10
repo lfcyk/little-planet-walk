@@ -7,8 +7,8 @@ import { FollowCamera } from "./camera.js";
 const container = document.getElementById("app");
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#a8cfe4");
-scene.fog = new THREE.Fog("#a8cfe4", 45, 150);
+scene.background = new THREE.Color("#0b1026");
+scene.fog = new THREE.Fog("#0b1026", 45, 150);
 
 const camera = new THREE.PerspectiveCamera(
   55,

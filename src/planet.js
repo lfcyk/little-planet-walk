@@ -26,6 +26,15 @@ function randomDirection(rng) {
   ).normalize();
 }
 
+/** Random unit direction that avoids the sea (keeps objects off the water). */
+function randomDirectionAvoiding(rng, seaDir, minAngle) {
+  for (let i = 0; i < 60; i++) {
+    const d = randomDirection(rng);
+    if (d.angleTo(seaDir) > minAngle) return d;
+  }
+  return randomDirection(rng);
+}
+
 /** Rotate an object so its local +Y axis points along the given direction. */
 function orientToSurface(obj, dir) {
   obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
@@ -35,7 +44,7 @@ function makeTree(rng) {
   const g = new THREE.Group();
   const trunk = new THREE.Mesh(
     new THREE.CylinderGeometry(0.08, 0.13, 0.7, 8),
-    makeToon("#c9986b")
+    makeToon("#4a4bd0")
   );
   trunk.position.y = 0.35;
   g.add(trunk);
@@ -44,12 +53,12 @@ function makeTree(rng) {
     // Pine
     const l1 = new THREE.Mesh(
       new THREE.ConeGeometry(0.48, 0.8, 8),
-      makeToon("#5fae80")
+      makeToon("#8d86ff")
     );
     l1.position.y = 0.85;
     const l2 = new THREE.Mesh(
       new THREE.ConeGeometry(0.34, 0.6, 8),
-      makeToon("#6fbf8f")
+      makeToon("#a89dff")
     );
     l2.position.y = 1.25;
     g.add(l1, l2);
@@ -57,7 +66,7 @@ function makeTree(rng) {
     // Round leafy tree
     const blob = new THREE.Mesh(
       new THREE.IcosahedronGeometry(0.45, 0),
-      makeToon("#6fbf8f")
+      makeToon("#a89dff")
     );
     blob.position.y = 0.95;
     blob.scale.set(1, 0.9, 1);
@@ -69,7 +78,7 @@ function makeTree(rng) {
 function makeRock(rng) {
   const rock = new THREE.Mesh(
     new THREE.DodecahedronGeometry(0.2 + rng() * 0.35, 0),
-    makeToon("#c9c2d4")
+    makeToon("#6a6bd0")
   );
   rock.scale.y = 0.7 + rng() * 0.4;
   return rock;
@@ -79,7 +88,7 @@ function makeFlower(color) {
   const g = new THREE.Group();
   const stem = new THREE.Mesh(
     new THREE.CylinderGeometry(0.018, 0.026, 0.42, 6),
-    makeToon("#6fbf8f")
+    makeToon("#4a4bd0")
   );
   stem.position.y = 0.21;
   g.add(stem);
@@ -93,8 +102,8 @@ function makeFlower(color) {
 }
 
 function makeHouse(rng) {
-  const bodyColors = ["#f7ead1", "#f6c9cf", "#cfe3f7", "#d8f0d0", "#f6e0c0"];
-  const roofColors = ["#f0a08e", "#e07a5f", "#7f9fc0", "#e8b45f", "#c98aa0"];
+  const bodyColors = ["#9a8bff", "#7fb4ff", "#c9a0ff", "#8d7bff", "#6e7fff"];
+  const roofColors = ["#3f3f9e", "#5d5ef8", "#4a6bd0", "#7a5bff", "#2e3b8a"];
   const g = new THREE.Group();
 
   const body = new THREE.Mesh(
@@ -114,14 +123,14 @@ function makeHouse(rng) {
 
   const door = new THREE.Mesh(
     new THREE.BoxGeometry(0.3, 0.54, 0.05),
-    makeToon("#b98a6a")
+    makeToon("#2e3b8a")
   );
   door.position.set(0, 0.27, 0.56);
   g.add(door);
 
   const win = new THREE.Mesh(
     new THREE.BoxGeometry(0.24, 0.24, 0.05),
-    makeToon("#cfe7f7")
+    makeToon("#9bd0ff")
   );
   win.position.set(0.36, 0.62, 0.56);
   g.add(win);
@@ -169,13 +178,149 @@ function makeStars() {
   return new THREE.Points(geo, mat);
 }
 
+/** An irregular sea blob "draped" onto the planet's surface. */
+function makeSeaBlob(baseR, color, phases, radius) {
+  const shape = new THREE.Shape();
+  const n = 48;
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const r =
+      baseR *
+      (0.9 +
+        0.08 * Math.sin(2 * a + phases.p1) +
+        0.05 * Math.sin(4 * a + phases.p2) +
+        0.03 * Math.sin(7 * a + phases.p3));
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (i === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  }
+  shape.closePath();
+
+  const geo = new THREE.ShapeGeometry(shape, 64);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const v = new THREE.Vector3(x, y, R).normalize().multiplyScalar(radius);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+
+  // Flat, unlit color so the water clearly differs from the shaded planet.
+  return new THREE.Mesh(
+    geo,
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color),
+      side: THREE.DoubleSide,
+    })
+  );
+}
+
+function makeSea(seaDir, rng) {
+  const g = new THREE.Group();
+  const phases = {
+    p1: rng() * Math.PI * 2,
+    p2: rng() * Math.PI * 2,
+    p3: rng() * Math.PI * 2,
+  };
+
+  const shore = makeSeaBlob(11.0, "#9fc4ff", phases, R + 0.015);
+  const sea = makeSeaBlob(10.0, "#8DB4FF", phases, R + 0.025);
+  shore.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), seaDir);
+  sea.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), seaDir);
+  g.add(shore, sea);
+
+  return g;
+}
+
+function makeRoad(route) {
+  const half = 0.4; // road half-width (units)
+  const pts = route.map((d) => d.clone().multiplyScalar(R));
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const dirs = curve.getPoints(route.length * 60).map((s) => s.clone().normalize());
+
+  const positions = [];
+  const indices = [];
+  for (let i = 0; i < dirs.length; i++) {
+    const dir = dirs[i];
+    const prev = dirs[Math.max(i - 1, 0)];
+    const next = dirs[Math.min(i + 1, dirs.length - 1)];
+
+    const tan = next.clone().sub(prev);
+    tan.addScaledVector(dir, -tan.dot(dir));
+    if (tan.lengthSq() < 1e-10) {
+      tan.crossVectors(dir, new THREE.Vector3(0, 1, 0));
+      if (tan.lengthSq() < 1e-10) tan.crossVectors(dir, new THREE.Vector3(1, 0, 0));
+    }
+    tan.normalize();
+
+    const side = new THREE.Vector3().crossVectors(dir, tan).normalize();
+    const l = dir.clone().addScaledVector(side, -half / R).normalize().multiplyScalar(R + 0.02);
+    const r = dir.clone().addScaledVector(side, half / R).normalize().multiplyScalar(R + 0.02);
+    positions.push(l.x, l.y, l.z, r.x, r.y, r.z);
+  }
+
+  for (let i = 0; i < dirs.length - 1; i++) {
+    const a = i * 2;
+    const b = i * 2 + 1;
+    const c = (i + 1) * 2;
+    const d = (i + 1) * 2 + 1;
+    indices.push(a, b, c, b, d, c);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+
+  return new THREE.Mesh(
+    geo,
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color("#8DB4FF"),
+      side: THREE.DoubleSide,
+    })
+  );
+}
+
+function makeHills(rng, seaDir, seaExclude) {
+  const g = new THREE.Group();
+  const mat = makeToon("#6e6fff");
+  for (let i = 0; i < 6; i++) {
+    const dir = randomDirectionAvoiding(rng, seaDir, seaExclude);
+    const hill = new THREE.Mesh(
+      new THREE.SphereGeometry(0.5 + rng() * 0.5, 16, 16),
+      mat
+    );
+    hill.scale.y = 0.4;
+    orientToSurface(hill, dir);
+    hill.position.copy(dir).multiplyScalar(R - 0.15);
+    g.add(hill);
+  }
+  return g;
+}
+
+function makePathSegment(p0, p1, width, mat) {
+  const mid = new THREE.Vector3().copy(p0).add(p1).normalize();
+  const len = new THREE.Vector3().subVectors(p1, p0).length() * R;
+
+  const tan = new THREE.Vector3().subVectors(p1, p0);
+  tan.addScaledVector(mid, -tan.dot(mid));
+  tan.normalize();
+  const side = new THREE.Vector3().crossVectors(tan, mid).normalize();
+
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, len), mat);
+  const m = new THREE.Matrix4().makeBasis(side, tan, mid);
+  mesh.quaternion.setFromRotationMatrix(m);
+  mesh.position.copy(mid).multiplyScalar(R + 0.02);
+  return mesh;
+}
+
 export function createPlanet() {
   const group = new THREE.Group();
 
   // Ground
   const ground = new THREE.Mesh(
     new THREE.SphereGeometry(R, 64, 64),
-    makeToon("#8fd6a6")
+    makeToon("#5D5EF8")
   );
   group.add(ground);
 
@@ -183,7 +328,7 @@ export function createPlanet() {
   const atmosphere = new THREE.Mesh(
     new THREE.SphereGeometry(R * 1.05, 64, 64),
     new THREE.ShaderMaterial({
-      uniforms: { color: { value: new THREE.Color("#cfe9ff") } },
+      uniforms: { color: { value: new THREE.Color("#8d8aff") } },
       vertexShader: `
         varying vec3 vNormal;
         varying vec3 vViewDir;
@@ -212,10 +357,18 @@ export function createPlanet() {
 
   const rng = mulberry32(20260112);
 
+  // Sea center (kept away from the spawn point at the top).
+  const spawn = new THREE.Vector3(0, 1, 0);
+  let seaDir;
+  do {
+    seaDir = randomDirection(rng);
+  } while (seaDir.angleTo(spawn) < 1.4);
+  const seaExclude = Math.atan((11.0 * 1.1) / R) + 0.08;
+
   // Trees
   const trees = new THREE.Group();
   for (let i = 0; i < 12; i++) {
-    const dir = randomDirection(rng);
+    const dir = randomDirectionAvoiding(rng, seaDir, seaExclude);
     const tree = makeTree(rng);
     orientToSurface(tree, dir);
     tree.position.copy(dir).multiplyScalar(R);
@@ -226,7 +379,7 @@ export function createPlanet() {
   // Rocks
   const rocks = new THREE.Group();
   for (let i = 0; i < 6; i++) {
-    const dir = randomDirection(rng);
+    const dir = randomDirectionAvoiding(rng, seaDir, seaExclude);
     const rock = makeRock(rng);
     orientToSurface(rock, dir);
     rock.position.copy(dir).multiplyScalar(R);
@@ -235,10 +388,10 @@ export function createPlanet() {
   group.add(rocks);
 
   // Flowers
-  const flowerColors = ["#f6b8cf", "#f8d98a", "#f6c8a0", "#d9b8f0", "#ffffff"];
+  const flowerColors = ["#b18bff", "#7fc4ff", "#9bd0ff", "#ff9bd0", "#c8a0ff"];
   const flowers = new THREE.Group();
   for (let i = 0; i < 18; i++) {
-    const dir = randomDirection(rng);
+    const dir = randomDirectionAvoiding(rng, seaDir, seaExclude);
     const flower = makeFlower(flowerColors[i % flowerColors.length]);
     orientToSurface(flower, dir);
     flower.position.copy(dir).multiplyScalar(R);
@@ -246,14 +399,25 @@ export function createPlanet() {
   }
   group.add(flowers);
 
-  // Houses (5 varied)
+  // Houses (5 varied); the road crosses through each house.
+  const roadWaypoints = [new THREE.Vector3(0, 1, 0)]; // spawn
   for (let i = 0; i < 5; i++) {
-    const dir = randomDirection(rng);
+    const dir = randomDirectionAvoiding(rng, seaDir, seaExclude);
+    roadWaypoints.push(dir.clone());
     const house = makeHouse(rng);
     orientToSurface(house, dir);
     house.position.copy(dir).multiplyScalar(R);
     group.add(house);
   }
+
+  // Sea
+  group.add(makeSea(seaDir, rng));
+
+  // Terrain
+  group.add(makeHills(rng, seaDir, seaExclude));
+
+  // Road: one thick line through in front of every house
+  group.add(makeRoad(roadWaypoints));
 
   // Clouds (drift slowly around the planet)
   const clouds = new THREE.Group();
@@ -270,12 +434,12 @@ export function createPlanet() {
   const moons = new THREE.Group();
   const moon1 = new THREE.Mesh(
     new THREE.SphereGeometry(0.9, 20, 20),
-    makeToon("#f2e3c4")
+    makeToon("#c9c2ff")
   );
   moon1.position.set(18, 8, -4);
   const moon2 = new THREE.Mesh(
     new THREE.SphereGeometry(0.5, 16, 16),
-    makeToon("#e6d4f0")
+    makeToon("#a8b8e8")
   );
   moon2.position.set(-14, -6, 20);
   moons.add(moon1, moon2);

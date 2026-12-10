@@ -191,7 +191,7 @@ export class Character {
     // Shadow (crisp flat ellipse — solid color, no gradient)
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(0.6, 28),
-      new THREE.MeshBasicMaterial({ color: "#5b9c72" })
+      new THREE.MeshBasicMaterial({ color: "#3f3f9e" })
     );
     shadow.rotation.x = -Math.PI / 2;
     shadow.scale.set(0.85, 1.85, 1);
