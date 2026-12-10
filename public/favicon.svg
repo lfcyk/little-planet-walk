@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="g" cx="38%" cy="32%" r="70%">
+      <stop offset="0" stop-color="#9d9eff"/>
+      <stop offset="0.55" stop-color="#5d5ef8"/>
+      <stop offset="1" stop-color="#3b2fb8"/>
+    </radialGradient>
+    <clipPath id="planet"><circle cx="32" cy="32" r="22"/></clipPath>
+    <clipPath id="front" clipPathUnits="userSpaceOnUse"><rect x="0" y="34" width="64" height="30"/></clipPath>
+  </defs>
+  <!-- ring, back half (drawn behind the planet) -->
+  <g transform="rotate(-18 32 34)">
+    <ellipse cx="32" cy="34" rx="30" ry="8" fill="none" stroke="#ffe07a" stroke-width="3.5"/>
+  </g>
+  <!-- planet -->
+  <circle cx="32" cy="32" r="22" fill="url(#g)"/>
+  <!-- winding road -->
+  <g clip-path="url(#planet)">
+    <path d="M6 30 C 18 20, 26 36, 36 26 S 52 16, 62 22" fill="none" stroke="#2b2c6e" stroke-width="4.5"/>
+    <path d="M6 30 C 18 20, 26 36, 36 26 S 52 16, 62 22" fill="none" stroke="#ffe07a" stroke-width="1.2" stroke-dasharray="3 3"/>
+  </g>
+  <!-- highlight -->
+  <ellipse cx="22" cy="18" rx="5" ry="3" fill="#ffffff" opacity="0.35" transform="rotate(-30 22 18)"/>
+  <!-- ring, front half (over the planet) -->
+  <g transform="rotate(-18 32 34)">
+    <ellipse cx="32" cy="34" rx="30" ry="8" fill="none" stroke="#ffe07a" stroke-width="3.5" clip-path="url(#front)"/>
+  </g>
+</svg>

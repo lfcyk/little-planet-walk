@@ -923,6 +923,52 @@ export function createPlanet() {
   moons.add(moon1, moon2);
   group.add(moons);
 
+  // A banded yellow ring around the planet (like the favicon), between the
+  // clouds and the moons, with little rocks drifting along it.
+  const ringGroup = new THREE.Group(); // tilt
+  const ringSpin = new THREE.Group(); // slow spin inside the tilted plane
+  ringGroup.add(ringSpin);
+  {
+    const inner = R + 4.6;
+    const outer = R + 8.2;
+    const geo = new THREE.RingGeometry(inner, outer, 160, 8);
+    const bands = ["#ffe07a", "#ffd04f", "#fff0b8", "#ffc86b", "#ffe07a", "#f5b85a", "#fff0b8", "#ffd04f"];
+    const colors = [];
+    const pos = geo.attributes.position;
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const r = Math.hypot(pos.getX(i), pos.getY(i));
+      const u = (r - inner) / (outer - inner);
+      c.set(bands[Math.min(bands.length - 1, Math.floor(u * bands.length))]);
+      colors.push(c.r, c.g, c.b);
+    }
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    const ring = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.7, // see-through when the camera swings near its plane
+        depthWrite: false,
+      })
+    );
+    ring.rotation.x = -Math.PI / 2; // lie flat, then tilt the whole group
+    ringSpin.add(ring);
+    // Drifting rocks in the ring
+    const rockMat = makeToon("#e8c98a");
+    for (let i = 0; i < 70; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = inner + 0.3 + rng() * (outer - inner - 0.6);
+      const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(0.08 + rng() * 0.16, 0), rockMat);
+      rock.position.set(Math.cos(a) * r, (rng() - 0.5) * 0.25, Math.sin(a) * r);
+      rock.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+      ringSpin.add(rock);
+    }
+  }
+  ringGroup.rotation.set(0.42, 0, 0.22);
+  group.add(ringGroup);
+
   // Sun disc (flat, unlit)
   const sun = new THREE.Mesh(
     new THREE.SphereGeometry(14, 32, 32),
@@ -943,6 +989,10 @@ export function createPlanet() {
   function update(time) {
     sea.material.uniforms.uTime.value = time;
     for (const fn of zoneUpdates) fn(time);
+    ringSpin.rotation.y = time * 0.015; // the rocks drift around the planet
+    for (let i = 1; i < ringSpin.children.length; i++) {
+      ringSpin.children[i].rotation.y = time * 0.3 + i;
+    }
     for (const b of fishingBoats) {
       const p = b.userData.phase;
       b.position.copy(b.userData.dir).multiplyScalar(R + 0.02 + Math.sin(time * 1.9 + p) * 0.01);
@@ -968,6 +1018,7 @@ export function createPlanet() {
   ground.castShadow = false;
   clouds.traverse((o) => (o.castShadow = false));
   moons.traverse((o) => (o.castShadow = false));
+  ringGroup.traverse((o) => (o.castShadow = false));
 
   // Invisible shell just above the ground/road/sea that only shows shadows.
   const shadowShell = new THREE.Mesh(
