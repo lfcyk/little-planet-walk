@@ -75,7 +75,7 @@ const POSE = {
   ride: { hip: new THREE.Vector3(0, 0.6, -0.17), lean: 0.2, neck: -0.12 },
   walk: { hip: new THREE.Vector3(0, 0.68, 0), lean: 0.07, neck: -0.06 },
 };
-const GRIPS = [new THREE.Vector3(-0.2, 0.84, 0.35), new THREE.Vector3(0.2, 0.84, 0.35)];
+const GRIPS = [new THREE.Vector3(-0.2, 0.84, 0.28), new THREE.Vector3(0.2, 0.84, 0.28)];
 // Feet resting on the floorboard while riding.
 const FOOTREST = [new THREE.Vector3(-0.08, 0.29, 0.12), new THREE.Vector3(0.08, 0.29, 0.12)];
 const SHOULDERS = [new THREE.Vector3(-0.165, 0.36, 0), new THREE.Vector3(0.165, 0.36, 0)];
@@ -143,7 +143,7 @@ export class Character {
     // handlebar cowl, so the head sits on the body instead of a thin pole.
     {
       const from = new THREE.Vector3(0, 0.58, 0.25); // inside the shield top
-      const to = new THREE.Vector3(0, 0.85, 0.355); // inside the cowl
+      const to = new THREE.Vector3(0, 0.85, 0.285); // inside the cowl, right above the shield
       const dir = new THREE.Vector3().subVectors(to, from);
       const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, dir.length(), 14), white);
       neck.position.copy(from).add(to).multiplyScalar(0.5);
@@ -167,17 +167,17 @@ export class Character {
     // Handlebar cowl with headlight, grips and mirrors
     const cowl = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.2, 4, 10), white);
     cowl.rotation.z = Math.PI / 2;
-    cowl.position.set(0, 0.84, 0.36);
+    cowl.position.set(0, 0.84, 0.29);
     this.bike.add(cowl);
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), new THREE.MeshBasicMaterial({ color: "#fff4c8" }));
-    lamp.position.set(0, 0.85, 0.41);
+    lamp.position.set(0, 0.85, 0.34);
     this.bike.add(lamp);
     for (const sx of [-1, 1]) {
-      this.bike.add(makeTube(new THREE.Vector3(sx * 0.14, 0.84, 0.36), new THREE.Vector3(sx * 0.21, 0.84, 0.35), 0.02, seatMat));
-      this.bike.add(makeTube(new THREE.Vector3(sx * 0.1, 0.87, 0.36), new THREE.Vector3(sx * 0.16, 1.0, 0.34), 0.008, chrome));
+      this.bike.add(makeTube(new THREE.Vector3(sx * 0.14, 0.84, 0.29), new THREE.Vector3(sx * 0.21, 0.84, 0.28), 0.02, seatMat));
+      this.bike.add(makeTube(new THREE.Vector3(sx * 0.1, 0.87, 0.29), new THREE.Vector3(sx * 0.16, 1.0, 0.27), 0.008, chrome));
       const mirror = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.01, 12), chrome);
       mirror.rotation.x = Math.PI / 2;
-      mirror.position.set(sx * 0.165, 1.01, 0.34);
+      mirror.position.set(sx * 0.165, 1.01, 0.27);
       this.bike.add(mirror);
     }
     // Front badge
