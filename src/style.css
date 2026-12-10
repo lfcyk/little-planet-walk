@@ -21,6 +21,11 @@ body {
 
 #app canvas {
   display: block;
+  cursor: grab;
+}
+
+#app canvas:active {
+  cursor: grabbing;
 }
 
 #hud {

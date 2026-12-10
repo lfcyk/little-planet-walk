@@ -116,6 +116,7 @@ const MOUNT_DISTANCE = 0.6;
 
 const input = new Input();
 const touch = setupTouchControls(input);
+input.attachLook(document.getElementById("app"));
 const followCam = new FollowCamera(camera, {
   distance: 4.0,
   lookHeight: 0.7,
@@ -170,8 +171,9 @@ function toggleBike() {
 const AUTO_SPEED_CITY = 0.65;
 const AUTO_SPEED_ROAD = 1.6;
 let autoSpeed = 0;
-// Wait a moment at the start so the first chapter can be read before setting off.
-let autoStartDelay = 3;
+// A brief beat at the start before setting off (the Kuningan card stays up
+// until Tokyo anyway, so there's plenty of time to read it on the way).
+let autoStartDelay = 1;
 const AUTO_LANE = 0.2; // keep to the left lane (Indonesia and Japan drive on the left)
 const ROAD_N = road.dirs.length;
 let autopilot = true;
@@ -207,6 +209,8 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
 
   let { fwd, turn } = input.movement();
+  // Steering yourself snaps the camera back behind the rider.
+  const steering = !autopilot && (fwd !== 0 || turn !== 0);
   if (input.consumePress("KeyF")) {
     if (autopilot) autopilot = false; // take the handlebars, still on the Vespa
     else toggleBike();
@@ -221,7 +225,7 @@ function animate() {
     const segLen = road.dirs[Math.floor(roadS) % ROAD_N].angleTo(road.dirs[(Math.floor(roadS) + 1) % ROAD_N]) * R;
     autoStartDelay = Math.max(0, autoStartDelay - dt);
     const targetSpeed = autoStartDelay > 0 ? 0 : currentArea ? AUTO_SPEED_CITY : AUTO_SPEED_ROAD;
-    autoSpeed += (targetSpeed - autoSpeed) * (1 - Math.exp(-1.5 * dt));
+    autoSpeed += (targetSpeed - autoSpeed) * (1 - Math.exp(-2.5 * dt));
     roadS = (roadS + (autoSpeed * dt) / segLen) % ROAD_N;
     roadPoint(roadS, autoTarget);
     // Glide onto the lane (smoothly, in case we were just handed back control).
@@ -327,7 +331,7 @@ function animate() {
     .addScaledVector(sunTangent, 3);
   shadowLight.target.updateMatrixWorld();
 
-  followCam.follow(charPos, charUp, facing, input, dt);
+  followCam.follow(charPos, charUp, facing, input, dt, { steering });
 
   clouds.rotation.y += dt * 0.02;
   moons.rotation.y += dt * 0.04;

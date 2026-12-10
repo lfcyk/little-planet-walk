@@ -3,7 +3,9 @@ import * as THREE from "three";
 /**
  * A third-person camera that follows behind and above the rider. Zooming out
  * (scroll) rises the camera away from the planet and aims forward along the
- * surface, so you can see objects ahead of the bicycle. No manual controls.
+ * surface, so you can see objects ahead of the Vespa. Dragging swings the
+ * camera around the rider (look around); it glides back behind the rider a
+ * moment after you let go, or as soon as you steer yourself.
  */
 export class FollowCamera {
   constructor(camera, opts = {}) {
@@ -21,10 +23,34 @@ export class FollowCamera {
     this.minDistance = opts.minDistance ?? 4.0;
     this.maxDistance = opts.maxDistance ?? 12.0;
     this.initialized = false;
+    // Look-around offsets from the default behind-the-rider view.
+    this.yaw = 0;
+    this.pitchOffset = 0;
+    this.sinceLook = Infinity; // seconds since the last drag
+    this.minPitch = opts.minPitch ?? 0.32; // low, but above most trees and houses
+    this.maxPitch = opts.maxPitch ?? 1.45; // nearly overhead, never flipping
     this.look = new THREE.Vector3();
   }
 
-  follow(charPos, charUp, facing, input, dt) {
+  /**
+   * `steering`: the player is driving/turning themselves this frame, which
+   * hands the view straight back to behind the rider.
+   */
+  follow(charPos, charUp, facing, input, dt, { steering = false } = {}) {
+    // Drag to look around.
+    const look = input.consumeLook();
+    if (look.dx !== 0 || look.dy !== 0 || look.active) this.sinceLook = 0;
+    else this.sinceLook += dt;
+    this.yaw -= look.dx;
+    this.pitchOffset += look.dy;
+    // Keep the yaw in (-π, π] so the glide back takes the short way round.
+    this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw));
+    if (steering || (this.sinceLook > 1.0 && !look.active)) {
+      const k = 1 - Math.exp(-3 * dt);
+      this.yaw -= this.yaw * k;
+      this.pitchOffset -= this.pitchOffset * k;
+    }
+
     // Scroll to zoom: out to see the road ahead, in to the default distance.
     const wheel = input.consumeWheel();
     if (wheel !== 0) {
@@ -42,15 +68,24 @@ export class FollowCamera {
       1
     );
 
-    const back = facing.clone().negate();
+    // The direction we look along: the rider's heading, swung by the yaw.
+    const view = facing.clone().applyAxisAngle(charUp, this.yaw);
+    const back = view.clone().negate();
     // Keep "behind" tangent to the surface so the camera never drifts inward.
     back.addScaledVector(charUp, -back.dot(charUp));
-    if (back.lengthSq() < 1e-8) back.copy(facing);
+    if (back.lengthSq() < 1e-8) back.copy(view);
     back.normalize();
 
     // Rise away from the planet as we zoom out (pitch from behind-and-above
     // toward nearly directly overhead).
-    const pitch = this.pitchNear + (this.pitchFar - this.pitchNear) * zoom;
+    const basePitch = this.pitchNear + (this.pitchFar - this.pitchNear) * zoom;
+    // Clamp the drag so the total stays between the ground and overhead.
+    this.pitchOffset = THREE.MathUtils.clamp(
+      this.pitchOffset,
+      this.minPitch - basePitch,
+      this.maxPitch - basePitch
+    );
+    const pitch = basePitch + this.pitchOffset;
     const offset = new THREE.Vector3()
       .copy(charUp)
       .multiplyScalar(Math.sin(pitch) * this.distance)
@@ -81,7 +116,7 @@ export class FollowCamera {
     const aimFar = new THREE.Vector3()
       .copy(charUp)
       .multiplyScalar(Math.cos(this.aimAngle) * this.planetRadius * this.aimCenter)
-      .addScaledVector(facing, Math.sin(this.aimAngle) * this.planetRadius * this.aimCenter);
+      .addScaledVector(view, Math.sin(this.aimAngle) * this.planetRadius * this.aimCenter);
     this.look
       .copy(charPos)
       .addScaledVector(charUp, this.lookHeight)

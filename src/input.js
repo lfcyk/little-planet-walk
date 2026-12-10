@@ -6,6 +6,10 @@ export class Input {
     // Analog values from the on-screen joystick (touch devices), -1..1.
     this.touchFwd = 0;
     this.touchTurn = 0;
+    // Drag-to-look (radians accumulated since the last consumeLook()).
+    this.lookDX = 0;
+    this.lookDY = 0;
+    this.lookPointers = new Map(); // pointerId -> last {x, y}
 
     this.onKeyDown = (e) => {
       if (
@@ -66,6 +70,44 @@ export class Input {
     const hit = this.pressed.has(code);
     this.pressed.delete(code);
     return hit;
+  }
+
+  /**
+   * Drag on `el` (the canvas) to look around: one pointer drags the view,
+   * two pointers are a pinch (handled elsewhere) and don't look.
+   */
+  attachLook(el) {
+    const MOUSE = 0.006;
+    const TOUCH = 0.009;
+    el.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      this.lookPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    });
+    el.addEventListener("pointermove", (e) => {
+      const last = this.lookPointers.get(e.pointerId);
+      if (!last) return;
+      if (this.lookPointers.size === 1) {
+        const s = e.pointerType === "mouse" ? MOUSE : TOUCH;
+        this.lookDX += (e.clientX - last.x) * s;
+        this.lookDY += (e.clientY - last.y) * s;
+      }
+      last.x = e.clientX;
+      last.y = e.clientY;
+    });
+    const end = (e) => this.lookPointers.delete(e.pointerId);
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+    el.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "mouse") end(e);
+    });
+  }
+
+  /** Look-around since last call; `active` while a finger/mouse is still down. */
+  consumeLook() {
+    const out = { dx: this.lookDX, dy: this.lookDY, active: this.lookPointers.size === 1 };
+    this.lookDX = 0;
+    this.lookDY = 0;
+    return out;
   }
 
   consumeWheel() {

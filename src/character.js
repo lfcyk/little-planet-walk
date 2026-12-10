@@ -139,7 +139,23 @@ export class Character {
     this.bike.add(shield);
 
     // Steering column, front fork + fender
-    this.bike.add(makeTube(new THREE.Vector3(0, 0.62, 0.34), new THREE.Vector3(0, 0.82, 0.37), 0.035, white));
+    // A tapered neck rising out of the top of the leg shield into the
+    // handlebar cowl, so the head sits on the body instead of a thin pole.
+    {
+      const from = new THREE.Vector3(0, 0.58, 0.25); // inside the shield top
+      const to = new THREE.Vector3(0, 0.85, 0.355); // inside the cowl
+      const dir = new THREE.Vector3().subVectors(to, from);
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, dir.length(), 14), white);
+      neck.position.copy(from).add(to).multiplyScalar(0.5);
+      neck.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      neck.scale.set(1, 1, 0.75);
+      this.bike.add(neck);
+      // Collar where the neck meets the shield
+      const collar = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), white);
+      collar.scale.set(1.15, 0.55, 0.75);
+      collar.position.set(0, 0.665, 0.285);
+      this.bike.add(collar);
+    }
     this.bike.add(makeTube(new THREE.Vector3(0, 0.45, 0.33), new THREE.Vector3(0, WHEEL_R, 0.42), 0.022, chrome));
     const fender = new THREE.Mesh(new THREE.TorusGeometry(WHEEL_R + 0.04, 0.05, 6, 16, Math.PI * 0.75), white);
     fender.rotation.y = Math.PI / 2;
