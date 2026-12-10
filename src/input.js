@@ -1,0 +1,59 @@
+export class Input {
+  constructor() {
+    this.keys = new Set();
+    this.wheelDelta = 0;
+
+    this.onKeyDown = (e) => {
+      if (
+        ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(
+          e.code
+        )
+      ) {
+        e.preventDefault();
+      }
+      this.keys.add(e.code);
+    };
+
+    this.onKeyUp = (e) => this.keys.delete(e.code);
+
+    this.onWheel = (e) => {
+      this.wheelDelta += e.deltaY;
+    };
+
+    window.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("wheel", this.onWheel, { passive: true });
+  }
+
+  get forward() {
+    return this.keys.has("KeyW") || this.keys.has("ArrowUp") ? 1 : 0;
+  }
+  get backward() {
+    return this.keys.has("KeyS") || this.keys.has("ArrowDown") ? 1 : 0;
+  }
+  get turnLeft() {
+    return this.keys.has("KeyA") || this.keys.has("ArrowLeft") ? 1 : 0;
+  }
+  get turnRight() {
+    return this.keys.has("KeyD") || this.keys.has("ArrowRight") ? 1 : 0;
+  }
+
+  movement() {
+    return {
+      fwd: this.forward - this.backward,
+      turn: this.turnRight - this.turnLeft,
+    };
+  }
+
+  consumeWheel() {
+    const w = this.wheelDelta;
+    this.wheelDelta = 0;
+    return w;
+  }
+
+  dispose() {
+    window.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("wheel", this.onWheel);
+  }
+}
