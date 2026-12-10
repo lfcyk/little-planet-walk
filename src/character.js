@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { makeToon } from "./toon.js";
 
-const WHEEL_R = 0.28;
+const WHEEL_R = 0.17;
 
 /** Static tube (cylinder) between two points, with the length baked in. */
 function makeTube(from, to, radius, material) {
@@ -71,14 +71,17 @@ const STRIDE = 0.22; // how far each foot swings forward/back while walking
 const STEP_LENGTH = STRIDE * 4; // body travel per full walk cycle
 
 const POSE = {
-  ride: { hip: new THREE.Vector3(0, 0.82, -0.12), lean: 0.38, neck: -0.28 },
+  // Sitting upright on the Vespa seat.
+  ride: { hip: new THREE.Vector3(0, 0.6, -0.17), lean: 0.2, neck: -0.12 },
   walk: { hip: new THREE.Vector3(0, 0.68, 0), lean: 0.07, neck: -0.06 },
 };
-const GRIPS = [new THREE.Vector3(-0.19, 0.9, 0.44), new THREE.Vector3(0.19, 0.9, 0.44)];
+const GRIPS = [new THREE.Vector3(-0.2, 0.84, 0.35), new THREE.Vector3(0.2, 0.84, 0.35)];
+// Feet resting on the floorboard while riding.
+const FOOTREST = [new THREE.Vector3(-0.08, 0.29, 0.12), new THREE.Vector3(0.08, 0.29, 0.12)];
 const SHOULDERS = [new THREE.Vector3(-0.165, 0.36, 0), new THREE.Vector3(0.165, 0.36, 0)];
 
 /**
- * A flat-design human who can walk, or ride a white bicycle.
+ * A flat-design human who can walk, or ride a white Vespa.
  * Local convention: +Y is up, +Z is the direction of travel.
  * `root` is the person; `bike` is either attached to `root` (riding) or parked
  * on its own in the scene.
@@ -98,7 +101,6 @@ export class Character {
   _build() {
     const white = makeToon("#ffffff");
     const tire = makeToon("#5a5a6e");
-    const accent = makeToon("#e0705a");
     const dark = makeToon("#6b4a2f");
     const skin = makeToon("#f7d6b8");
     const hair = makeToon("#b98a6a");
@@ -106,55 +108,84 @@ export class Character {
     const pants = makeToon("#8fb8d9");
     const eye = makeToon("#4a4a5a");
 
-    const hubRear = new THREE.Vector3(0, WHEEL_R, -0.48);
-    const hubFront = new THREE.Vector3(0, WHEEL_R, 0.48);
+    // ------------------------------------------------------- White Vespa
+    const chrome = makeToon("#cfd3e2");
+    const seatMat = makeToon("#3a3440");
+    const hubRear = new THREE.Vector3(0, WHEEL_R, -0.36);
+    const hubFront = new THREE.Vector3(0, WHEEL_R, 0.42);
 
-    this.wheelRear = this._makeWheel(tire, white);
+    this.wheelRear = this._makeWheel(tire, chrome);
     this.wheelRear.position.copy(hubRear);
     this.bike.add(this.wheelRear);
-    this.wheelFront = this._makeWheel(tire, white);
+    this.wheelFront = this._makeWheel(tire, chrome);
     this.wheelFront.position.copy(hubFront);
     this.bike.add(this.wheelFront);
 
-    const crank = new THREE.Vector3(0, WHEEL_R, 0);
-    const seat = new THREE.Vector3(0, 0.76, -0.14);
-    const headTop = new THREE.Vector3(0, 0.74, 0.42);
-    const headBot = new THREE.Vector3(0, 0.55, 0.46);
-    const frame = new THREE.Group();
-    frame.add(makeTube(crank, seat, 0.03, white));
-    frame.add(makeTube(crank, headBot, 0.03, white));
-    frame.add(makeTube(seat, headTop, 0.03, white));
-    frame.add(makeTube(crank, hubRear, 0.03, white));
-    frame.add(makeTube(seat, hubRear, 0.025, white));
-    frame.add(makeTube(headBot, hubFront, 0.03, white));
-    frame.add(makeTube(headTop, headBot, 0.03, white));
-    this.bike.add(frame);
+    // Floorboard
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.46), white);
+    floor.position.set(0, 0.2, 0.06);
+    this.bike.add(floor);
+    const mat = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.012, 0.38), makeToon("#5a5a6e"));
+    mat.position.set(0, 0.228, 0.06);
+    this.bike.add(mat);
 
-    const seatMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.11, 0.13, 0.05, 12),
-      accent
+    // Curved leg shield at the front
+    const shield = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.17, 0.15, 0.5, 20, 1, true, -1.15, 2.3),
+      makeToon("#ffffff", { side: THREE.DoubleSide })
     );
-    seatMesh.position.copy(seat).add(new THREE.Vector3(0, 0.03, 0));
-    this.bike.add(seatMesh);
+    shield.position.set(0, 0.45, 0.16);
+    shield.rotation.x = -0.18;
+    this.bike.add(shield);
 
-    const barPos = new THREE.Vector3(0, 0.9, 0.44);
-    this.bike.add(makeTube(headTop, barPos, 0.025, white));
-    const bar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.022, 0.022, 0.42, 8),
-      accent
-    );
-    bar.rotation.z = Math.PI / 2;
-    bar.position.copy(barPos);
-    this.bike.add(bar);
+    // Steering column, front fork + fender
+    this.bike.add(makeTube(new THREE.Vector3(0, 0.62, 0.34), new THREE.Vector3(0, 0.82, 0.37), 0.035, white));
+    this.bike.add(makeTube(new THREE.Vector3(0, 0.45, 0.33), new THREE.Vector3(0, WHEEL_R, 0.42), 0.022, chrome));
+    const fender = new THREE.Mesh(new THREE.TorusGeometry(WHEEL_R + 0.04, 0.05, 6, 16, Math.PI * 0.75), white);
+    fender.rotation.y = Math.PI / 2;
+    fender.rotation.x = 0.3;
+    fender.position.copy(hubFront);
+    fender.scale.set(1, 1, 0.8);
+    this.bike.add(fender);
 
-    this.crank = new THREE.Group();
-    this.crank.position.copy(crank);
-    const arm = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.022, 0.022, 0.18, 8),
-      white
-    );
-    this.crank.add(arm);
-    this.bike.add(this.crank);
+    // Handlebar cowl with headlight, grips and mirrors
+    const cowl = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.2, 4, 10), white);
+    cowl.rotation.z = Math.PI / 2;
+    cowl.position.set(0, 0.84, 0.36);
+    this.bike.add(cowl);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), new THREE.MeshBasicMaterial({ color: "#fff4c8" }));
+    lamp.position.set(0, 0.85, 0.41);
+    this.bike.add(lamp);
+    for (const sx of [-1, 1]) {
+      this.bike.add(makeTube(new THREE.Vector3(sx * 0.14, 0.84, 0.36), new THREE.Vector3(sx * 0.21, 0.84, 0.35), 0.02, seatMat));
+      this.bike.add(makeTube(new THREE.Vector3(sx * 0.1, 0.87, 0.36), new THREE.Vector3(sx * 0.16, 1.0, 0.34), 0.008, chrome));
+      const mirror = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.01, 12), chrome);
+      mirror.rotation.x = Math.PI / 2;
+      mirror.position.set(sx * 0.165, 1.01, 0.34);
+      this.bike.add(mirror);
+    }
+    // Front badge
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.015, 0.01), chrome);
+    badge.position.set(0, 0.58, 0.31);
+    badge.rotation.x = -0.18;
+    this.bike.add(badge);
+
+    // Rounded rear body (the classic Vespa hips) + seat + tail light
+    const rear = new THREE.Mesh(new THREE.SphereGeometry(0.19, 18, 14), white);
+    rear.scale.set(0.95, 0.85, 1.55);
+    rear.position.set(0, 0.34, -0.26);
+    this.bike.add(rear);
+    const seatTop = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.26, 4, 10), seatMat);
+    seatTop.rotation.x = Math.PI / 2;
+    seatTop.scale.set(1.15, 1, 0.55);
+    seatTop.position.set(0, 0.52, -0.2);
+    this.bike.add(seatTop);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.035, 0.02), new THREE.MeshBasicMaterial({ color: "#ff5a5a" }));
+    tail.position.set(0, 0.42, -0.55);
+    this.bike.add(tail);
+    // Little rear rack
+    this.bike.add(makeTube(new THREE.Vector3(-0.08, 0.5, -0.4), new THREE.Vector3(-0.08, 0.5, -0.54), 0.008, chrome));
+    this.bike.add(makeTube(new THREE.Vector3(0.08, 0.5, -0.4), new THREE.Vector3(0.08, 0.5, -0.54), 0.008, chrome));
     this.root.add(this.bike);
 
     // ---------------------------------------------------------------- Human
@@ -305,12 +336,12 @@ export class Character {
   _makeWheel(tireMat, whiteMat) {
     const g = new THREE.Group();
     const tire = new THREE.Mesh(
-      new THREE.TorusGeometry(WHEEL_R, 0.03, 8, 24),
+      new THREE.TorusGeometry(WHEEL_R - 0.03, 0.045, 8, 24),
       tireMat
     );
     tire.rotation.y = Math.PI / 2;
     const disc = new THREE.Mesh(
-      new THREE.CylinderGeometry(WHEEL_R - 0.03, WHEEL_R - 0.03, 0.02, 24),
+      new THREE.CylinderGeometry(WHEEL_R - 0.07, WHEEL_R - 0.07, 0.05, 16),
       whiteMat
     );
     disc.rotation.z = Math.PI / 2;
@@ -332,7 +363,7 @@ export class Character {
     scene.add(this.bike);
     this.bike.scale.copy(this.root.scale);
     this.bike.quaternion.copy(surfaceQuaternion(up, forward));
-    this.bike.rotateZ(0.12); // lean on the kickstand
+    this.bike.rotateZ(0.06); // lean on the side stand
     this.bike.position.copy(pos);
   }
 
@@ -360,7 +391,6 @@ export class Character {
       this.wheelAngle += (speed / scale / WHEEL_R) * dt;
       this.wheelRear.rotation.x = this.wheelAngle;
       this.wheelFront.rotation.x = this.wheelAngle;
-      this.crank.rotation.x = this.wheelAngle;
     } else {
       this.walkPhase += ((speed / scale) / STEP_LENGTH) * Math.PI * 2 * dt;
     }
@@ -380,14 +410,7 @@ export class Character {
     this.neck.rotation.y = -this.spine.rotation.y;
     this.spine.updateMatrix();
 
-    // Legs: pedals when riding, stepping feet when walking.
-    const r = 0.09;
-    const c = Math.cos(this.wheelAngle);
-    const s = Math.sin(this.wheelAngle);
-    const pedals = [
-      new THREE.Vector3(-0.095, WHEEL_R + r * c + 0.05, r * s),
-      new THREE.Vector3(0.095, WHEEL_R - r * c + 0.05, -r * s),
-    ];
+    // Legs: feet on the floorboard when riding, stepping feet when walking.
     [this.hipL, this.hipR].forEach((h, i) => {
       const sx = i === 0 ? -1 : 1;
       h.set(sx * 0.075, hip.y, hip.z + 0.02);
@@ -398,7 +421,7 @@ export class Character {
         0.07 + 0.07 * Math.max(0, swing) * m,
         hip.z + STRIDE * sw * m
       );
-      this._placeLeg(this.legs[i], step.lerp(pedals[i], b));
+      this._placeLeg(this.legs[i], step.lerp(FOOTREST[i], b));
     });
 
     // Arms: swing opposite to the legs when walking, hold the grips when riding.

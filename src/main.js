@@ -3,6 +3,7 @@ import { createPlanet } from "./planet.js";
 import { Character } from "./character.js";
 import { Input } from "./input.js";
 import { FollowCamera } from "./camera.js";
+import { JOURNEY } from "./journey.js";
 
 const container = document.getElementById("app");
 
@@ -32,22 +33,61 @@ const {
   moons,
   update: updateWorld,
   collide,
+  spawn,
+  areas,
+  road,
 } = createPlanet();
 scene.add(planet);
 
-// Player starts on foot at the top of the planet; the bike is parked on the
-// road just ahead. Press F next to it to get on, F again to get off.
+// Player starts in Kuningan already riding the white Vespa. F gets off (the
+// Vespa stays parked there) and F next to it gets back on.
 const character = new Character();
 character.root.scale.setScalar(0.5);
-const charPos = new THREE.Vector3(0, 1, 0).multiplyScalar(R);
+const charPos = spawn.pos.clone();
 character.setPosition(charPos);
 scene.add(character.root);
 
-const bikePos = new THREE.Vector3(0.15 / R, 1, 0.7 / R).normalize().multiplyScalar(R);
-const bikeFacing = new THREE.Vector3(0, 0, 1);
-character.parkBike(scene, bikePos, bikePos.clone().normalize(), bikeFacing);
+const bikePos = charPos.clone();
+const bikeFacing = spawn.forward.clone();
+character.mountBike();
 
 const promptEl = document.getElementById("prompt");
+const areaEl = document.getElementById("area");
+let currentArea = null;
+
+// Life-journey chapters: a card for the area you're in, and a progress strip.
+const chaptersEl = document.getElementById("chapters");
+const chapterDots = areas.map((a, k) => {
+  if (k > 0) {
+    const arrow = document.createElement("span");
+    arrow.className = "arrow";
+    arrow.textContent = "›";
+    chaptersEl.appendChild(arrow);
+  }
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  dot.textContent = a.name;
+  chaptersEl.appendChild(dot);
+  return dot;
+});
+const showChapter = (name) => {
+  const k = areas.findIndex((a) => a.name === name);
+  const story = JOURNEY[name];
+  areaEl.querySelector(".chapter").textContent = `Chapter ${k + 1} of ${areas.length}`;
+  areaEl.querySelector(".place").textContent = name;
+  areaEl.querySelector(".years").textContent = story?.years ?? "";
+  areaEl.querySelector(".story-title").textContent = story?.title ?? "";
+  const ul = areaEl.querySelector(".lines");
+  ul.replaceChildren(
+    ...(story?.lines ?? []).map((line) => {
+      const li = document.createElement("li");
+      li.textContent = line;
+      return li;
+    })
+  );
+  chapterDots.forEach((d, i) => d.classList.toggle("here", i === k));
+  chapterDots[k].classList.add("seen");
+};
 
 // Shadow light: follows the rider with a tight shadow camera so the shadow is
 // crisp. It contributes (almost) no light — the scene lighting stays the same —
@@ -82,8 +122,8 @@ const followCam = new FollowCamera(camera, {
 });
 
 // Rider state
-const charUp = new THREE.Vector3(0, 1, 0);
-const facing = new THREE.Vector3(0, 0, 1);
+const charUp = spawn.pos.clone().normalize();
+const facing = spawn.forward.clone();
 const turnQ = new THREE.Quaternion();
 
 const RIDE_SPEED = 5.0;
@@ -119,15 +159,69 @@ function toggleBike() {
   }
 }
 
+// Autopilot: at the start the Vespa rides the road by itself at a steady,
+// unhurried pace (time to read each chapter). F takes over (free roam),
+// R hands control back to the autopilot from the nearest point of the road.
+const AUTO_SPEED = 1.6;
+const AUTO_LANE = 0.2; // keep to the left lane (Indonesia and Japan drive on the left)
+const ROAD_N = road.dirs.length;
+let autopilot = true;
+let roadS = 0; // position along the road, in road samples
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+function roadPoint(s, out) {
+  const w = ((s % ROAD_N) + ROAD_N) % ROAD_N;
+  const i0 = Math.floor(w);
+  const i1 = (i0 + 1) % ROAD_N;
+  const f = w - i0;
+  _a.copy(road.dirs[i0]).lerp(road.dirs[i1], f).normalize();
+  _b.copy(road.sides[i0]).lerp(road.sides[i1], f).normalize();
+  return out.copy(_a).addScaledVector(_b, AUTO_LANE / R).normalize().multiplyScalar(R);
+}
+function nearestRoadS(pos) {
+  let best = -2;
+  let idx = 0;
+  const d = pos.clone().normalize();
+  for (let i = 0; i < ROAD_N; i++) {
+    const c = road.dirs[i].dot(d);
+    if (c > best) { best = c; idx = i; }
+  }
+  return idx;
+}
+const autoTarget = new THREE.Vector3();
+const autoAhead = new THREE.Vector3();
+
 const clock = new THREE.Clock();
 
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
 
-  const { fwd, turn } = input.movement();
-  if (input.consumePress("KeyF")) toggleBike();
+  let { fwd, turn } = input.movement();
+  if (input.consumePress("KeyF")) {
+    if (autopilot) autopilot = false; // take the handlebars, still on the Vespa
+    else toggleBike();
+  }
+  if (input.consumePress("KeyR") && character.riding && !autopilot) {
+    autopilot = true;
+    roadS = nearestRoadS(charPos);
+  }
   const riding = character.riding;
+  if (autopilot) {
+    // Advance along the road at a constant speed and steer toward a point ahead.
+    const segLen = road.dirs[Math.floor(roadS) % ROAD_N].angleTo(road.dirs[(Math.floor(roadS) + 1) % ROAD_N]) * R;
+    roadS = (roadS + (AUTO_SPEED * dt) / segLen) % ROAD_N;
+    roadPoint(roadS, autoTarget);
+    // Glide onto the lane (smoothly, in case we were just handed back control).
+    charPos.lerp(autoTarget, 1 - Math.exp(-6 * dt)).setLength(R);
+    roadPoint(roadS + 3, autoAhead);
+    autoAhead.sub(charPos);
+    charUp.copy(charPos).normalize();
+    autoAhead.addScaledVector(charUp, -autoAhead.dot(charUp)).normalize();
+    facing.lerp(autoAhead, 1 - Math.exp(-8 * dt)).normalize();
+    fwd = AUTO_SPEED / RIDE_SPEED;
+    turn = 0;
+  }
   const SPEED = riding ? RIDE_SPEED : WALK_SPEED;
   const TURN = riding ? RIDE_TURN : WALK_TURN;
 
@@ -147,18 +241,36 @@ function animate() {
   }
 
   // Ride along the surface, re-projecting onto the sphere.
-  if (fwd !== 0) {
+  if (fwd !== 0 && !autopilot) {
     charPos.addScaledVector(facing, fwd * SPEED * dt);
     charPos.setLength(R);
   }
   // Solid world: slide along houses, trees, lamps, rocks, hills and the waterline.
-  collide(charPos, riding ? RIDER_RADIUS : WALKER_RADIUS);
+  if (!autopilot) collide(charPos, riding ? RIDER_RADIUS : WALKER_RADIUS);
   if (!riding) pushOutOf(charPos, bikePos, PARKED_BIKE_RADIUS + WALKER_RADIUS);
 
   // "Press F" prompt when standing next to the bike.
   const nearBike = !riding && charPos.distanceTo(bikePos) < MOUNT_DISTANCE;
-  promptEl.textContent = riding ? "F  get off bike" : nearBike ? "F  ride bike" : "";
+  promptEl.textContent = autopilot
+    ? "Autopilot  ·  F  free roam"
+    : riding
+      ? "F  get off Vespa  ·  R  autopilot"
+      : nearBike
+        ? "F  ride Vespa"
+        : "";
   promptEl.classList.toggle("show", riding || nearBike);
+
+  // Area banner: the name of the area you're in, if any.
+  let area = null;
+  for (const a of areas) {
+    if (charPos.angleTo(a.dir) * R < 2.6) area = a.name;
+  }
+  if (area !== currentArea) {
+    currentArea = area;
+    if (area) showChapter(area);
+    else chapterDots.forEach((d) => d.classList.remove("here"));
+    areaEl.classList.toggle("show", !!area);
+  }
 
   charUp.copy(charPos).normalize();
 
@@ -206,3 +318,8 @@ function onResize() {
 window.addEventListener("resize", onResize);
 
 animate();
+
+
+
+
+

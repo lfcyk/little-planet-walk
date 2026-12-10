@@ -1,7 +1,32 @@
 import * as THREE from "three";
 import { makeToon } from "./toon.js";
+import {
+  makeSign,
+  makeKuningan,
+  makeSchool,
+  makeSkytree,
+  makeLanternGate,
+  makeSakura,
+  makeChochinPost,
+  makeByuo,
+  makeFuji,
+  makeFishingBoat,
+  makeLighthouse,
+  makeFishRack,
+  makePine,
+  makeGedungSate,
+  makeKariyaTurret,
+  makeYamanoteLoop,
+  makeDeepSeaAquarium,
+  makeBosscha,
+  makeBoardGameMeetup,
+  makeYokohama,
+} from "./landmarks.js";
 
-const R = 4;
+const R = 8;
+// Road-parameter offsets below were first tuned on a radius-4 planet; K keeps
+// them the same size in world units now that the planet is bigger.
+const K = 4 / R;
 
 // Road layout: a winding loop that starts at the spawn point (top of the
 // planet) heading along +Z, and swings left and right as it circles the world.
@@ -11,10 +36,11 @@ const UP = new THREE.Vector3(0, 1, 0);
 const FWD = new THREE.Vector3(0, 0, 1);
 const SIDE = new THREE.Vector3(1, 0, 0);
 
-// Sea sits on the +X flank, away from the road's loop.
-const SEA_DIR = new THREE.Vector3(1, 0.15, -0.1).normalize();
-const SEA_SHORE = 0.5; // average angular radius of the water (radians)
-const SEA_BEACH = 0.09; // angular width of the sand ring
+// The sea sits beside the road at Numazu; its center is worked out in
+// createPlanet() so the shoreline stays clear of the whole road loop.
+const SEA_DIR = new THREE.Vector3(1, 0, 0);
+const SEA_SHORE = 2.6 / R; // average angular radius of the water (radians)
+const SEA_BEACH = 0.4 / R; // angular width of the sand ring
 const SEA_MAX = SEA_SHORE * 1.2 + SEA_BEACH * 1.3; // worst-case outer edge
 
 /** Deterministic PRNG so the planet looks the same on every load. */
@@ -347,8 +373,19 @@ function makeStars() {
 // rolling ripple rings, breaking foam and a sandy beach.
 // ---------------------------------------------------------------------------
 
-function makeSea(rng) {
-  const phases = new THREE.Vector3(rng() * 6.28, rng() * 6.28, rng() * 6.28);
+/** Water's edge, as an angle from the sea center, at azimuth `az` (matches the shader). */
+function seaShoreAt(az, ph) {
+  return (
+    SEA_SHORE *
+    (1 + 0.1 * Math.sin(2 * az + ph.x) + 0.06 * Math.sin(3 * az + ph.y) + 0.03 * Math.sin(7 * az + ph.z))
+  );
+}
+/** Outer edge of the sand (matches the shader). */
+function seaBeachAt(az, ph) {
+  return seaShoreAt(az, ph) + SEA_BEACH * (1 + 0.3 * Math.sin(5 * az + ph.x));
+}
+
+function makeSea(phases) {
   const geo = new THREE.SphereGeometry(R + 0.018, 128, 40, 0, Math.PI * 2, 0, SEA_MAX + 0.02);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
@@ -422,13 +459,7 @@ function makeSea(rng) {
   });
   const sea = new THREE.Mesh(geo, mat);
   orientToSurface(sea, SEA_DIR);
-  // Same shoreline as the shader, for collisions (angle from the sea center).
-  const shoreAt = (az) =>
-    SEA_SHORE *
-    (1 +
-      0.1 * Math.sin(2 * az + phases.x) +
-      0.06 * Math.sin(3 * az + phases.y) +
-      0.03 * Math.sin(7 * az + phases.z));
+  const shoreAt = (az) => seaShoreAt(az, phases);
   return { mesh: sea, material: mat, shoreAt };
 }
 
@@ -499,6 +530,7 @@ export function createPlanet() {
   // Solid things the rider bumps into: circles (trees, lamps...) and boxes (houses).
   const circles = []; // { dir, r }
   const boxes = []; // { dir, x, z, hx, hz }
+  const walkways = []; // boxes over the water you may stand on (the pier)
   const scatter = (count, r, make, tries = 400) => {
     const g = new THREE.Group();
     let made = 0;
@@ -517,16 +549,268 @@ export function createPlanet() {
     return g;
   };
 
+  const roadIndex = (t) =>
+    Math.floor((((t / (Math.PI * 2)) % 1) + 1) % 1 * ROAD_SAMPLES) % ROAD_SAMPLES;
+  const roadTangent = (i) =>
+    new THREE.Vector3().crossVectors(frames.sides[i], frames.dirs[i]).normalize();
+
+  // The areas, in the order the road visits them (spawn first).
+  const AREAS = [
+    { name: "Kuningan", color: "#1f5fa8" },
+    { name: "Tokyo", color: "#1f7a4d" },
+    { name: "Numazu", color: "#1f7a4d" },
+    { name: "Bandung", color: "#1f5fa8" },
+    { name: "Aichi", color: "#1f7a4d" },
+    { name: "Yokohama", color: "#1f7a4d" },
+  ].map((a, k) => ({ ...a, t: (k / 6) * Math.PI * 2 }));
+  AREAS.forEach((a) => (a.dir = frames.dirs[roadIndex(a.t)].clone()));
+
+  // Sea: right beside the road at Numazu. Uses the real wavy shoreline, so the
+  // sand reaches the road's verge there without the beach covering any road.
+  const seaPhases = new THREE.Vector3(rng() * 6.28, rng() * 6.28, rng() * 6.28);
+  {
+    const i = roadIndex(AREAS[2].t);
+    const home = frames.dirs[i];
+    const gap = (ROAD_HALF + 0.14) / R;
+    const Y = new THREE.Vector3(0, 1, 0);
+    const q = new THREE.Quaternion();
+    const local = new THREE.Vector3();
+    const clear = (c) => {
+      q.setFromUnitVectors(Y, c).invert();
+      for (const d of frames.dirs) {
+        const ang = d.angleTo(c);
+        if (ang > SEA_MAX + gap) continue;
+        local.copy(d).applyQuaternion(q);
+        const az = Math.atan2(local.z, local.x);
+        if (ang < seaBeachAt(az, seaPhases) + gap) return false;
+      }
+      return true;
+    };
+    // Evenly spread candidate centers; keep the clear one nearest Numazu.
+    let best = null;
+    const n = 6000;
+    for (let k = 0; k < n; k++) {
+      const y = 1 - (2 * (k + 0.5)) / n;
+      const r = Math.sqrt(1 - y * y);
+      const th = k * Math.PI * (3 - Math.sqrt(5));
+      const c = new THREE.Vector3(r * Math.cos(th), y, r * Math.sin(th));
+      const d = c.angleTo(home);
+      if (best && d >= best.d) continue;
+      if (clear(c)) best = { d, c };
+    }
+    SEA_DIR.copy(best.c);
+    AREAS[2].seaSide = Math.sign(best.c.clone().sub(home).dot(frames.sides[i])) || 1;
+  }
+
   // Road
   group.add(makeRoad(frames));
 
   // Sea
-  const sea = makeSea(rng);
+  const sea = makeSea(seaPhases);
   group.add(sea.mesh);
+
+  // --- Landmarks -----------------------------------------------------------
+  const zoneUpdates = [];
+  const tangentAt = (axis, dir) => axis.clone().addScaledVector(dir, -axis.dot(dir)).normalize();
+  /**
+   * Stand a landmark beside the road at road parameter `t`, `lateral` units to
+   * the side. mode "face" turns it toward the road, "along" lines it up with
+   * the road (for gates over it), "back" faces riders coming up the road.
+   */
+  const placeLandmark = (item, t, lateral, mode = "face") => {
+    const i = roadIndex(t);
+    const base = frames.dirs[i];
+    const side = frames.sides[i];
+    const tan = roadTangent(i);
+    const dir = offsetDir(base, side, lateral);
+    let fwd;
+    if (mode === "along") fwd = tan;
+    else if (mode === "back") fwd = tan.clone().negate();
+    else fwd = side.clone().multiplyScalar(lateral > 0 ? -1 : 1);
+    orientUpForward(item.group, dir, fwd);
+    item.group.position.copy(dir).multiplyScalar(R);
+    group.add(item.group);
+
+    const X = new THREE.Vector3(1, 0, 0).applyQuaternion(item.group.quaternion);
+    const Z = new THREE.Vector3(0, 0, 1).applyQuaternion(item.group.quaternion);
+    for (const c of item.colliders || []) {
+      const cdir = dir.clone().addScaledVector(X, c.x / R).addScaledVector(Z, c.z / R).normalize();
+      if (c.type === "circle") {
+        circles.push({ dir: cdir, r: c.r });
+        placed.push({ dir: cdir, r: c.r + 0.05 });
+      } else {
+        boxes.push({ dir: cdir, x: tangentAt(X, cdir), z: tangentAt(Z, cdir), hx: c.hx, hz: c.hz });
+        placed.push({ dir: cdir, r: Math.hypot(c.hx, c.hz) + 0.05 });
+      }
+    }
+    if (item.reserve) placed.push({ dir, r: item.reserve });
+    if (item.update) zoneUpdates.push(item.update);
+    return dir;
+  };
+  const verge = ROAD_HALF + 0.22;
+
+  // 1. Kuningan — spawn plaza with the horse statue.
+  const kT = AREAS[0].t;
+  placeLandmark(makeKuningan(), kT + 0.1 * K, -(ROAD_HALF + 0.85));
+  // SMAN 2 Kuningan across the road, just ahead of the spawn point.
+  placeLandmark(makeSchool(), kT + 1.0 / R, ROAD_HALF + 1.25);
+
+  // 2. Tokyo — lantern gate over the road, then the Skytree, sakura and lanterns.
+  const tT = AREAS[1].t;
+  placeLandmark(makeLanternGate(ROAD_HALF), tT - 0.24 * K, 0, "along");
+  placeLandmark(makeSkytree(), tT + 0.05 * K, ROAD_HALF + 0.75);
+  // The Yamanote line: an elevated loop set back from the road.
+  placeLandmark(makeYamanoteLoop(), tT + 0.3 / R, -(ROAD_HALF + 2.55));
+  for (const [dt, lat] of [[-0.1, -0.85], [0.1, -0.9], [0.28, 0.85]]) {
+    placeLandmark(makeSakura(rng), tT + dt * K, lat);
+  }
+  for (const dt of [-0.12, 0.0, 0.14, 0.24]) {
+    placeLandmark(makeChochinPost(), tT + dt * K, -verge);
+  }
+
+  // 3. Numazu — a harbour town on the coast: Byuo water gate at the water's
+  //    edge, a pier with a lighthouse, moored fishing boats, fish drying racks,
+  //    beach pines, and Fuji across the road.
+  const nT = AREAS[2].t;
+  const seaSign = AREAS[2].seaSide;
+  placeLandmark(makeByuo(), nT - 0.4 / R, seaSign * (ROAD_HALF + 0.5));
+  placeLandmark(makeFuji(), nT + 0.6 / R, -seaSign * (ROAD_HALF + 1.4));
+  for (const d of [-2.1, -1.6, 2.6, 3.1]) {
+    placeLandmark(makePine(rng), nT + d / R, seaSign * (ROAD_HALF + 0.32));
+  }
+  for (const d of [-0.75, -0.1]) {
+    placeLandmark(makeFishRack(), nT + d / R, -seaSign * (ROAD_HALF + 0.5));
+  }
+  // Deep sea aquarium on the landward side, past Fuji.
+  placeLandmark(makeDeepSeaAquarium(), nT + 2.5 / R, -seaSign * (ROAD_HALF + 0.75));
+  const fishingBoats = [];
+  {
+    // Pier: runs from the roadside straight out toward the middle of the sea.
+    const i = roadIndex(nT + 1.6 / R);
+    const base = frames.dirs[i];
+    const out = tangentAt(SEA_DIR.clone().sub(base), base);
+    const across = new THREE.Vector3().crossVectors(base, out).normalize();
+    const start = ROAD_HALF + 0.14;
+    const LEN = 1.9;
+    const HALF_W = 0.3;
+    const SEG = 10;
+    const wood = makeToon("#b98a6a");
+    const woodDark = makeToon("#7a5a4a");
+    const plankGeo = new THREE.BoxGeometry(HALF_W * 2, 0.05, LEN / SEG + 0.01);
+    const postGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.34, 6);
+    const railGeo = new THREE.BoxGeometry(0.03, 0.03, LEN / SEG + 0.01);
+    const pier = new THREE.Group();
+    for (let j = 0; j < SEG; j++) {
+      const dj = offsetDir(base, out, start + ((j + 0.5) / SEG) * LEN);
+      const seg = new THREE.Group();
+      orientUpForward(seg, dj, out);
+      seg.position.copy(dj).multiplyScalar(R + 0.012);
+      seg.add(new THREE.Mesh(plankGeo, wood));
+      for (const sx of [-1, 1]) {
+        const post = new THREE.Mesh(postGeo, woodDark);
+        post.position.set(sx * HALF_W, 0.0, 0);
+        seg.add(post);
+        const rail = new THREE.Mesh(railGeo, woodDark);
+        rail.position.set(sx * HALF_W, 0.16, 0);
+        seg.add(rail);
+      }
+      pier.add(seg);
+    }
+    group.add(pier);
+
+    // You can walk/ride out on the pier (the water is solid everywhere else);
+    // the rails keep you from stepping off the sides.
+    const mid = offsetDir(base, out, start + LEN / 2);
+    const ax = tangentAt(across, mid);
+    const az = tangentAt(out, mid);
+    walkways.push({ dir: mid, x: ax, z: az, hx: HALF_W + 0.05, hz: LEN / 2 + 0.05 });
+    for (const sx of [-1, 1]) {
+      const rdir = mid.clone().addScaledVector(ax, (sx * HALF_W) / R).normalize();
+      boxes.push({ dir: rdir, x: tangentAt(ax, rdir), z: tangentAt(az, rdir), hx: 0.03, hz: LEN / 2 - 0.15 });
+    }
+
+    // Lighthouse at the end of the pier.
+    const lh = makeLighthouse();
+    const ldir = offsetDir(base, out, start + LEN - 0.22);
+    orientUpForward(lh.group, ldir, out);
+    lh.group.position.copy(ldir).multiplyScalar(R + 0.03);
+    group.add(lh.group);
+    circles.push({ dir: ldir, r: 0.17 });
+    zoneUpdates.push(lh.update);
+
+    // Fishing boats moored on both sides of the pier.
+    [["#4f7dff", 0.55, 1], ["#ff8f8f", 0.8, -1], ["#ffffff", 1.25, 1]].forEach(([color, f, sx], n) => {
+      const b = makeFishingBoat(color);
+      const dir = offsetDir(base, out, start + f * LEN);
+      const bdir = dir.clone().addScaledVector(tangentAt(across, dir), (sx * 0.6) / R).normalize();
+      orientUpForward(b, bdir, out);
+      b.position.copy(bdir).multiplyScalar(R + 0.02);
+      b.userData.dir = bdir;
+      b.userData.phase = n * 1.7;
+      group.add(b);
+      fishingBoats.push(b);
+    });
+  }
+
+  // 4. Bandung — Gedung Sate set back behind its lawn.
+  const bT = AREAS[3].t;
+  placeLandmark(makeGedungSate(), bT, ROAD_HALF + 1.25);
+  // Bosscha Observatory across the road, a little further on.
+  placeLandmark(makeBosscha(), bT + 2.1 / R, -(ROAD_HALF + 0.95));
+
+  // 5. Aichi — Kariya castle turret with sakura, and a board game meetup.
+  const gT = AREAS[4].t;
+  placeLandmark(makeKariyaTurret(), gT, -(ROAD_HALF + 0.8));
+  placeLandmark(makeBoardGameMeetup(rng), gT + 2.1 / R, ROAD_HALF + 0.98);
+  for (const [dt, lat] of [[-0.2, -0.85], [0.18, -0.85], [0.05, 0.85], [-0.1, 0.9]]) {
+    placeLandmark(makeSakura(rng), gT + dt * K, lat);
+  }
+
+  // 6. Yokohama — Landmark Tower, Cosmo Clock wheel, red brick warehouse.
+  const yT = AREAS[5].t;
+  placeLandmark(makeYokohama(), yT, ROAD_HALF + 0.95);
+
+  // Area signs a little before each area, facing riders coming up the road.
+  // Each sign gets a clear line of sight: we try spots along the approach (both
+  // sides of the road) until the sign and the view toward it from the road are
+  // free of landmarks, then reserve that view so houses, lamps and trees placed
+  // later keep out of it too.
+  const sightLine = (t, lateral) => {
+    const pts = [];
+    for (let s = 0.3; s <= 2.4; s += 0.3) {
+      const i = roadIndex(t - s / R);
+      pts.push(offsetDir(frames.dirs[i], frames.sides[i], lateral * (1 - s / 2.6)));
+    }
+    return pts;
+  };
+  const signSpots = [];
+  const clearOfPlaced = (dir, r) => placed.every((p) => dir.angleTo(p.dir) * R >= p.r + r);
+  AREAS.forEach((a, k) => {
+    const sign = makeSign(a.name.toUpperCase(), null, a.color);
+    const base = k === 0 ? 0.32 : -0.36;
+    const prefer = k === 0 ? 1 : k % 2 === 0 ? 1 : -1;
+    let spot = null;
+    search: for (const extra of [0, 0.08, -0.08, 0.16, -0.16, 0.26, -0.26]) {
+      for (const sideSign of [prefer, -prefer]) {
+        const t = a.t + (base + extra) * K;
+        const lateral = sideSign * (verge + 0.05);
+        const i = roadIndex(t);
+        const dir = offsetDir(frames.dirs[i], frames.sides[i], lateral);
+        if (!isFree(dir, 0.4, -1) || !clearOfPlaced(dir, 0.4)) continue;
+        if (!sightLine(t, lateral).every((d) => clearOfPlaced(d, 0.32))) continue;
+        spot = { t, lateral };
+        break search;
+      }
+    }
+    if (!spot) spot = { t: a.t + base * K, lateral: prefer * (verge + 0.05) };
+    placeLandmark(sign, spot.t, spot.lateral, "back");
+    signSpots.push({ name: a.name, ...spot, group: sign.group });
+    for (const d of sightLine(spot.t, spot.lateral)) placed.push({ dir: d, r: 0.2 });
+  });
 
   // Houses lining both sides of the road, staggered left/right.
   const houses = new THREE.Group();
-  const SLOTS = 16;
+  const SLOTS = Math.round(16 / K);
   const HOUSE_R = 0.5;
   for (let k = 0; k < SLOTS * 2; k++) {
     const sideSign = k % 2 === 0 ? 1 : -1;
@@ -543,6 +827,8 @@ export function createPlanet() {
       if (isFree(d, HOUSE_R * scale * 1.6, 0.15, 0.5 * scale)) { dir = d; break; }
     }
     if (!dir) continue;
+    // Leave the themed areas open so their landmarks stand out.
+    if (AREAS.some((a) => a.dir.angleTo(dir) * R < 2.1)) continue;
 
     // Face the nearest point of the road.
     const near = frames.dirs[roadDistance(dir).idx];
@@ -568,8 +854,9 @@ export function createPlanet() {
 
   // Street lamps on the verge, alternating sides.
   const lamps = new THREE.Group();
-  for (let k = 0; k < 20; k++) {
-    const i = Math.floor(((k + 0.25) / 20) * ROAD_SAMPLES);
+  const LAMPS = Math.round(20 / K);
+  for (let k = 0; k < LAMPS; k++) {
+    const i = Math.floor(((k + 0.25) / LAMPS) * ROAD_SAMPLES);
     const sideSign = k % 2 === 0 ? -1 : 1;
     const dir = offsetDir(frames.dirs[i], frames.sides[i], sideSign * (ROAD_HALF + 0.18));
     if (!isFree(dir, 0.1, -1)) continue;
@@ -585,7 +872,7 @@ export function createPlanet() {
   // Gentle hills, then trees / rocks / flowers fill the gaps.
   const hillMat = makeToon("#6e6fff");
   group.add(
-    scatter(5, 0.8, () => {
+    scatter(10, 0.8, () => {
       const rad = 0.5 + rng() * 0.4;
       const hill = new THREE.Mesh(new THREE.SphereGeometry(rad, 16, 16), hillMat);
       hill.scale.y = 0.4;
@@ -597,22 +884,22 @@ export function createPlanet() {
       return g;
     })
   );
-  group.add(scatter(34, 0.32, () => makeTree(rng)));
-  group.add(scatter(10, 0.25, () => makeRock(rng)));
+  group.add(scatter(90, 0.32, () => makeTree(rng)));
+  group.add(scatter(22, 0.25, () => makeRock(rng)));
   const flowerColors = ["#b18bff", "#7fc4ff", "#9bd0ff", "#ff9bd0", "#c8a0ff", "#ffe0a3"];
   let fi = 0;
-  group.add(scatter(40, 0.08, () => makeFlower(flowerColors[fi++ % flowerColors.length])));
+  group.add(scatter(90, 0.08, () => makeFlower(flowerColors[fi++ % flowerColors.length])));
 
   // A little sailboat circling the sea.
   const boat = makeBoat();
   group.add(boat);
   const seaU = new THREE.Vector3().crossVectors(SEA_DIR, UP).normalize();
   const seaV = new THREE.Vector3().crossVectors(SEA_DIR, seaU).normalize();
-  const boatRing = SEA_SHORE * 0.5;
+  const boatRing = SEA_SHORE * 0.3;
 
   // Clouds (drift slowly around the planet)
   const clouds = new THREE.Group();
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 10; i++) {
     const dir = randomDirection(rng);
     const cloud = makeCloud();
     orientToSurface(cloud, dir);
@@ -646,9 +933,14 @@ export function createPlanet() {
   sunLight.position.set(40, 30, 25);
   group.add(sunLight);
 
-  /** Per-frame animation for the sea and the boat. */
+  /** Per-frame animation for the sea, boats and landmarks. */
   function update(time) {
     sea.material.uniforms.uTime.value = time;
+    for (const fn of zoneUpdates) fn(time);
+    for (const b of fishingBoats) {
+      const p = b.userData.phase;
+      b.position.copy(b.userData.dir).multiplyScalar(R + 0.02 + Math.sin(time * 1.9 + p) * 0.01);
+    }
 
     const phi = time * 0.15;
     const ringDir = seaU.clone().multiplyScalar(Math.cos(phi)).addScaledVector(seaV, Math.sin(phi));
@@ -736,10 +1028,14 @@ export function createPlanet() {
         dir.copy(b.dir).addScaledVector(b.x, nx / R).addScaledVector(b.z, nz / R).normalize();
       }
 
-      // Water: keep the rider on the beach side of the waterline.
+      // Water: keep the rider on the beach side of the waterline (except on the pier).
+      const onWalkway = walkways.some((w) => {
+        const k = R / dir.dot(w.dir);
+        return Math.abs(dir.dot(w.x) * k) < w.hx && Math.abs(dir.dot(w.z) * k) < w.hz;
+      });
       tmp.copy(dir).applyQuaternion(seaInv);
       const a = Math.acos(THREE.MathUtils.clamp(tmp.y, -1, 1));
-      if (a < SEA_MAX) {
+      if (a < SEA_MAX && !onWalkway) {
         const az = Math.atan2(tmp.z, tmp.x);
         const limit = sea.shoreAt(az) + (riderR * 0.5) / R;
         if (a < limit) {
@@ -758,5 +1054,13 @@ export function createPlanet() {
     return hit;
   }
 
-  return { group, radius: R, clouds, moons, update, collide };
+  // Where the player starts (Kuningan, already on the Vespa).
+  const spawnI = roadIndex(0);
+  const spawn = {
+    pos: frames.dirs[spawnI].clone().multiplyScalar(R),
+    forward: roadTangent(spawnI),
+  };
+  const areas = AREAS.map((a) => ({ name: a.name, dir: a.dir }));
+
+  return { group, radius: R, clouds, moons, update, collide, spawn, areas, road: frames, signs: signSpots };
 }

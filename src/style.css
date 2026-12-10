@@ -45,6 +45,8 @@ body {
 }
 
 #hud .hint {
+  /* Wrap before running under the chapter card on the right. */
+  max-width: calc(100vw - min(340px, 42vw) - 90px);
   font-size: 14px;
   opacity: 0.85;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
@@ -75,4 +77,105 @@ body {
 #prompt.show {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+#area {
+  position: fixed;
+  top: 18px;
+  right: 24px;
+  width: min(340px, 42vw);
+  padding: 14px 18px 12px;
+  border-radius: 14px;
+  background: rgba(10, 14, 36, 0.72);
+  border: 1px solid rgba(141, 180, 255, 0.25);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  font-family: "Fredoka", "Comic Sans MS", sans-serif;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.35s, transform 0.35s;
+  pointer-events: none;
+}
+
+#area .chapter {
+  font-size: 12px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: #8db4ff;
+}
+
+#area .place {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+#area .years {
+  font-size: 14px;
+  opacity: 0.75;
+}
+
+#area .story-title {
+  margin-top: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #ffe07a;
+}
+
+#area .lines {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-family: system-ui, sans-serif;
+  font-size: 13.5px;
+  line-height: 1.45;
+  opacity: 0.92;
+}
+
+#area .lines li + li {
+  margin-top: 3px;
+}
+
+#hud .subtitle {
+  margin-top: -6px;
+  font-family: "Fredoka", "Comic Sans MS", sans-serif;
+  font-size: 15px;
+  color: #ffe07a;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+#chapters {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-family: "Fredoka", "Comic Sans MS", sans-serif;
+  font-size: 12px;
+}
+
+#chapters .dot {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(10, 14, 36, 0.55);
+  border: 1px solid rgba(141, 180, 255, 0.25);
+  opacity: 0.55;
+  transition: all 0.3s;
+}
+
+#chapters .dot.seen {
+  opacity: 0.9;
+}
+
+#chapters .dot.here {
+  opacity: 1;
+  background: #ffe07a;
+  color: #1a1f3d;
+  border-color: #ffe07a;
+}
+
+#chapters .arrow {
+  opacity: 0.4;
+}
+
+#area.show {
+  opacity: 1;
+  transform: translateY(0);
 }
