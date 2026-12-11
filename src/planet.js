@@ -550,6 +550,9 @@ export function createPlanet() {
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      // Only the far half of the shell: the glow rims the planet's edge but
+      // never lays over the rider, trees or peaks that rise through the shell.
+      side: THREE.BackSide,
     })
   );
   group.add(atmosphere);

@@ -102,10 +102,13 @@ export class Character {
     const white = makeToon("#ffffff");
     const tire = makeToon("#5a5a6e");
     const dark = makeToon("#6b4a2f");
+    const shoes = makeToon("#8fb39a"); // sage green
     const skin = makeToon("#f7d6b8");
     const hair = makeToon("#b98a6a");
-    const shirt = makeToon("#f4a89b");
-    const pants = makeToon("#8fb8d9");
+    const shirt = makeToon("#f1f1ec"); // light tee
+    const cardigan = makeToon("#fbf4d6", { side: THREE.DoubleSide }); // soft cream cardigan, open at the front
+    const helmetMat = makeToon("#dcc6a2"); // beige helmet
+    const pants = makeToon("#a8743f"); // caramel-brown trousers
     const eye = makeToon("#4a4a5a");
 
     // ------------------------------------------------------- White Vespa
@@ -231,9 +234,37 @@ export class Character {
     chest.position.set(0, 0.3, 0.005);
     spine.add(chest);
 
-    // Shoulders (rounded deltoids).
+    // White cardigan over the tee, open down the front so the cyan shows.
+    const OPEN = 0.42; // half-width of the front opening (radians)
+    const cardiChest = new THREE.Mesh(
+      new THREE.SphereGeometry(0.142, 22, 14, Math.PI / 2 + OPEN, Math.PI * 2 - OPEN * 2, 0.35, Math.PI - 0.35),
+      cardigan
+    );
+    cardiChest.scale.copy(chest.scale);
+    cardiChest.position.copy(chest.position);
+    spine.add(cardiChest);
+    // The loose lower half, down past the hips: it flaps in the wind (see
+    // _blowCardigan). Wider at the hem, like an oversized cardigan.
+    const HEM_TOP = 0.27, HEM_BOTTOM = -0.06;
+    const hemGeo = new THREE.CylinderGeometry(
+      0.11, 0.14, HEM_TOP - HEM_BOTTOM, 26, 8, true, OPEN, Math.PI * 2 - OPEN * 2
+    );
+    hemGeo.translate(0, (HEM_TOP + HEM_BOTTOM) / 2, 0);
+    const cardiHem = new THREE.Mesh(hemGeo, cardigan);
+    cardiHem.scale.set(waist.scale.x, 1, 0.9);
+    spine.add(cardiHem);
+    this.cardigan = {
+      geo: hemGeo,
+      base: hemGeo.attributes.position.array.slice(),
+      top: HEM_TOP,
+      height: HEM_TOP - HEM_BOTTOM,
+      wind: 0,
+      time: 0,
+    };
+
+    // Shoulders (rounded deltoids), under the cardigan.
     for (const p of SHOULDERS) {
-      const delt = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), shirt);
+      const delt = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), cardigan);
       delt.position.copy(p);
       spine.add(delt);
     }
@@ -285,15 +316,39 @@ export class Character {
     mouth.position.set(0, 0.05, 0.088);
     head.add(mouth);
 
-    // Hair: a cap tilted back (leaving the forehead free) plus the back of the head.
-    const hairCap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.106, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      hair
+    // Beige open-face helmet: a rounded shell tilted back off the face, ear
+    // covers, a short snap peak and a brown chin strap.
+    const shell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.126, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.54),
+      helmetMat
     );
-    hairCap.scale.set(0.95, 1.08, 1.04);
-    hairCap.position.set(0, 0.11, -0.008);
-    hairCap.rotation.x = -0.45;
-    head.add(hairCap);
+    shell.scale.set(0.96, 0.92, 1.04);
+    shell.position.set(0, 0.112, -0.012);
+    shell.rotation.x = -0.32;
+    head.add(shell);
+    for (const sx of [-1, 1]) {
+      const earCover = new THREE.Mesh(new THREE.SphereGeometry(0.046, 12, 10), helmetMat);
+      earCover.scale.set(0.45, 1.05, 0.95);
+      earCover.position.set(sx * 0.098, 0.092, -0.018);
+      head.add(earCover);
+      head.add(
+        makeTube(
+          new THREE.Vector3(sx * 0.094, 0.06, 0.0),
+          new THREE.Vector3(sx * 0.02, -0.006, 0.05),
+          0.006,
+          dark
+        )
+      );
+    }
+    const peak = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.075, 0.075, 0.009, 20, 1, false, -Math.PI / 2, Math.PI),
+      helmetMat
+    );
+    peak.scale.set(1.05, 1, 0.7);
+    peak.position.set(0, 0.162, 0.07);
+    peak.rotation.x = 0.28;
+    head.add(peak);
+    // Hair peeks out under the back of the helmet.
     const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 12), hair);
     hairBack.scale.set(1.0, 0.95, 0.75);
     hairBack.position.set(0, 0.1, -0.035);
@@ -307,16 +362,28 @@ export class Character {
     const handGeo = new THREE.SphereGeometry(0.036, 10, 8);
     this.arms = SHOULDERS.map(() => {
       const arm = {
-        sleeve: new THREE.Mesh(sleeveGeo, shirt),
-        upper: new THREE.Mesh(upperGeo, skin),
-        fore: new THREE.Mesh(foreGeo, skin),
-        elbow: new THREE.Mesh(elbowGeo, skin),
+        // Long cardigan sleeves down to the wrists.
+        sleeve: new THREE.Mesh(sleeveGeo, cardigan),
+        upper: new THREE.Mesh(upperGeo, cardigan),
+        fore: new THREE.Mesh(foreGeo, cardigan),
+        elbow: new THREE.Mesh(elbowGeo, cardigan),
         hand: new THREE.Mesh(handGeo, skin),
       };
       arm.hand.scale.set(0.85, 0.8, 1.2);
       body.add(arm.sleeve, arm.upper, arm.fore, arm.elbow, arm.hand);
       return arm;
     });
+    // A watch on the left wrist (+X is the rider's left).
+    {
+      const watch = new THREE.Group();
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.024, 12), makeToon("#3a3440"));
+      const face = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.012, 14), makeToon("#cfd3e2"));
+      face.rotation.x = Math.PI / 2;
+      face.position.z = 0.036;
+      watch.add(band, face);
+      body.add(watch);
+      this.arms[1].watch = watch;
+    }
 
     // Legs (dynamic thigh/shin + shoe, updated every frame).
     this.hipL = new THREE.Vector3();
@@ -336,7 +403,7 @@ export class Character {
         shin: new THREE.Mesh(shinGeo, pants),
         knee: new THREE.Mesh(kneeGeo, pants),
         ankle: new THREE.Mesh(ankleGeo, sock),
-        shoe: new THREE.Mesh(shoeGeo, dark),
+        shoe: new THREE.Mesh(shoeGeo, shoes),
       };
       body.add(leg.thigh, leg.shin, leg.knee, leg.ankle, leg.shoe);
       return leg;
@@ -425,6 +492,7 @@ export class Character {
     this.neck.rotation.x = THREE.MathUtils.lerp(POSE.walk.neck, POSE.ride.neck, b);
     this.neck.rotation.y = -this.spine.rotation.y;
     this.spine.updateMatrix();
+    this._blowCardigan(dt, speed);
 
     // Legs: feet on the floorboard when riding, stepping feet when walking.
     [this.hipL, this.hipR].forEach((h, i) => {
@@ -455,9 +523,49 @@ export class Character {
       placeTube(a.fore, elbow, wrist);
       a.elbow.position.copy(elbow);
       a.hand.position.copy(wrist);
+      if (a.watch) {
+        a.watch.position.copy(wrist).lerp(elbow, 0.14);
+        a.watch.quaternion.copy(a.fore.quaternion);
+      }
       a.hand.quaternion.copy(a.fore.quaternion);
       a.hand.rotateX(Math.PI / 2);
     });
+  }
+
+  /**
+   * Wind in the cardigan: the hem and the open front edges blow back (and lift
+   * a little) with speed, and flutter. A light breeze keeps it alive at rest.
+   */
+  _blowCardigan(dt, speed) {
+    const c = this.cardigan;
+    if (!c) return;
+    c.time += dt;
+    const scale = this.root.scale.x || 1;
+    const target = 0.12 + Math.min(1, Math.abs(speed) / scale / 4.5);
+    c.wind += (target - c.wind) * Math.min(1, dt * 3);
+    const w = c.wind;
+    const t = c.time;
+    const pos = c.geo.attributes.position;
+    const base = c.base;
+    for (let i = 0; i < pos.count; i++) {
+      const x = base[i * 3], y = base[i * 3 + 1], z = base[i * 3 + 2];
+      const down = (c.top - y) / c.height; // 0 at the chest, 1 at the hem
+      if (down <= 0.001) {
+        pos.setXYZ(i, x, y, z);
+        continue;
+      }
+      const theta = Math.atan2(x, z); // 0 = straight ahead
+      const front = 0.5 + 0.5 * Math.cos(theta); // 1 at the open front edges
+      const reach = Math.pow(down, 1.6);
+      const flutter =
+        Math.sin(t * 13 + theta * 3 + down * 5) * 0.6 + Math.sin(t * 21 - theta * 5) * 0.4;
+      const back = w * reach * (0.05 + 0.09 * front) + flutter * 0.012 * w * reach;
+      const lift = w * reach * reach * (0.025 + 0.03 * front);
+      const out = w * reach * front * 0.035 * Math.sign(x);
+      pos.setXYZ(i, x + out, y + lift, z - back);
+    }
+    pos.needsUpdate = true;
+    c.geo.computeVertexNormals();
   }
 
   /** Two-bone IK: thigh (hip->knee) and shin (knee->ankle), knee forward. */
