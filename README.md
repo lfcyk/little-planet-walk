@@ -1,4 +1,4 @@
-# Willa's World
+# willa's world
 
 A flat-design 3D web scene of a little planet: ride a white Vespa along a road
 through the places of Willa's life so far — Kuningan, Tokyo, Numazu, Bandung,
