@@ -65,6 +65,56 @@ function randomDirection(rng) {
   return new THREE.Vector3(s * Math.cos(theta), u, s * Math.sin(theta)).normalize();
 }
 
+/** Smooth 3D value noise in [0, 1], seeded so the terrain is the same every load. */
+function makeNoise(seed) {
+  const rng = mulberry32(seed);
+  const perm = new Uint8Array(512);
+  for (let i = 0; i < 256; i++) perm[i] = i;
+  for (let i = 255; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [perm[i], perm[j]] = [perm[j], perm[i]];
+  }
+  for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
+  const hash = (x, y, z) => perm[perm[perm[x & 255] + (y & 255)] + (z & 255)] / 255;
+  const fade = (t) => t * t * (3 - 2 * t);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  return (x, y, z) => {
+    const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+    const u = fade(x - xi), v = fade(y - yi), w = fade(z - zi);
+    return lerp(
+      lerp(
+        lerp(hash(xi, yi, zi), hash(xi + 1, yi, zi), u),
+        lerp(hash(xi, yi + 1, zi), hash(xi + 1, yi + 1, zi), u),
+        v
+      ),
+      lerp(
+        lerp(hash(xi, yi, zi + 1), hash(xi + 1, yi, zi + 1), u),
+        lerp(hash(xi, yi + 1, zi + 1), hash(xi + 1, yi + 1, zi + 1), u),
+        v
+      ),
+      w
+    );
+  };
+}
+
+/** Fractal (multi-octave) noise sampled on the unit sphere, in [0, 1]. */
+function fbm(noise, dir, freq, octaves) {
+  let sum = 0, amp = 1, norm = 0, f = freq;
+  for (let o = 0; o < octaves; o++) {
+    // Offset each octave so the lattice corners don't line up.
+    sum += amp * noise(dir.x * f + o * 17.3, dir.y * f - o * 9.1, dir.z * f + o * 5.7);
+    norm += amp;
+    amp *= 0.5;
+    f *= 2.03;
+  }
+  return sum / norm;
+}
+
+const smoothstep = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
 /** Rotate an object so its local +Y axis points along the given direction. */
 function orientToSurface(obj, dir) {
   obj.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
@@ -473,10 +523,6 @@ function makeSea(phases) {
 export function createPlanet() {
   const group = new THREE.Group();
 
-  // Ground
-  const ground = new THREE.Mesh(new THREE.SphereGeometry(R, 96, 96), makeToon("#5D5EF8"));
-  group.add(ground);
-
   // Atmosphere rim glow (fresnel)
   const atmosphere = new THREE.Mesh(
     new THREE.SphereGeometry(R * 1.05, 64, 64),
@@ -534,23 +580,6 @@ export function createPlanet() {
   const circles = []; // { dir, r }
   const boxes = []; // { dir, x, z, hx, hz }
   const walkways = []; // boxes over the water you may stand on (the pier)
-  const scatter = (count, r, make, tries = 400) => {
-    const g = new THREE.Group();
-    let made = 0;
-    for (let k = 0; k < tries && made < count; k++) {
-      const dir = randomDirection(rng);
-      if (!isFree(dir, r)) continue;
-      const obj = make();
-      orientToSurface(obj, dir);
-      obj.rotateY(rng() * Math.PI * 2);
-      obj.position.copy(dir).multiplyScalar(R);
-      g.add(obj);
-      placed.push({ dir, r });
-      if (obj.userData.solidR) circles.push({ dir, r: obj.userData.solidR });
-      made++;
-    }
-    return g;
-  };
 
   const roadIndex = (t) =>
     Math.floor((((t / (Math.PI * 2)) % 1) + 1) % 1 * ROAD_SAMPLES) % ROAD_SAMPLES;
@@ -875,26 +904,127 @@ export function createPlanet() {
   }
   group.add(lamps);
 
-  // Gentle hills, then trees / rocks / flowers fill the gaps.
-  const hillMat = makeToon("#6e6fff");
-  group.add(
-    scatter(10, 0.8, () => {
-      const rad = 0.5 + rng() * 0.4;
-      const hill = new THREE.Mesh(new THREE.SphereGeometry(rad, 16, 16), hillMat);
-      hill.scale.y = 0.4;
-      hill.position.y = -0.15;
-      const g = new THREE.Group();
-      g.add(hill);
-      // Footprint where the squashed dome meets the ground.
-      g.userData.solidR = Math.sqrt(rad * rad - (0.15 / 0.4) ** 2);
-      return g;
-    })
-  );
-  group.add(scatter(90, 0.32, () => makeTree(rng)));
-  group.add(scatter(22, 0.25, () => makeRock(rng)));
+  // --- Terrain ---------------------------------------------------------------
+  // Rolling hills and a few snow-capped peaks. The ground stays flat along the
+  // road, around the sea, under every landmark, house, lamp and sign, and eases
+  // up into the hills away from them, so the road and the towns read clearly.
+  const terrainNoise = makeNoise(7342);
+  const pads = placed.slice(); // flat spots: everything built so far
+  const areaDirs = AREAS.map((a) => a.dir);
+  const peaks = [];
+  for (let k = 0; k < 2000 && peaks.length < 9; k++) {
+    const dir = randomDirection(rng);
+    if (roadDistance(dir).dist < ROAD_HALF + 3.4) continue;
+    if (dir.angleTo(SEA_DIR) * R < SEA_MAX * R + 3.2) continue;
+    if (areaDirs.some((a) => a.angleTo(dir) * R < 4.2)) continue;
+    if (pads.some((p) => p.dir.angleTo(dir) * R < p.r + 3)) continue;
+    if (peaks.some((p) => p.dir.angleTo(dir) * R < 4.0)) continue;
+    peaks.push({ dir, h: 1.5 + rng() * 0.9, rad: 2.0 + rng() * 0.8 });
+  }
+  const HILL_MAX = 0.95; // highest you can ride / walk up to
+  /** Terrain shape before the flattening mask (world units above R). */
+  const rawHeight = (dir) => {
+    const n = fbm(terrainNoise, dir, 2.1, 4);
+    let h = smoothstep(0.36, 0.72, n) * 0.85;
+    h += (fbm(terrainNoise, dir, 9.0, 2) - 0.5) * 0.12 * smoothstep(0.05, 0.3, h); // lumpy
+    for (const p of peaks) {
+      const d = dir.angleTo(p.dir) * R;
+      if (d >= p.rad) continue;
+      const t = 1 - d / p.rad;
+      const ridge = 1 - Math.abs(terrainNoise(dir.x * 11, dir.y * 11, dir.z * 11) * 2 - 1);
+      h = Math.max(h, p.h * Math.pow(t, 1.6) * (0.82 + 0.28 * ridge));
+    }
+    return Math.max(0, h);
+  };
+  /** 0 where the ground must stay flat, 1 where hills may rise freely. */
+  const flatMask = (dir) => {
+    let m = smoothstep(ROAD_HALF + 0.75, ROAD_HALF + 2.6, roadDistance(dir).dist);
+    if (m === 0) return 0;
+    m *= smoothstep(SEA_MAX * R + 0.4, SEA_MAX * R + 2.0, dir.angleTo(SEA_DIR) * R);
+    for (const a of areaDirs) {
+      if (m === 0) return 0;
+      m *= 0.25 + 0.75 * smoothstep(1.6, 3.4, a.angleTo(dir) * R);
+    }
+    for (const p of pads) {
+      if (m === 0) return 0;
+      const d = dir.angleTo(p.dir) * R - p.r;
+      if (d < 1.4) m *= smoothstep(0.3, 1.4, d);
+    }
+    return m;
+  };
+  /** Height of the ground above the base sphere, in the direction `dir` (unit). */
+  const heightAt = (dir) => {
+    const h = rawHeight(dir);
+    return h > 0 ? h * flatMask(dir) : 0;
+  };
+
+  // Ground mesh, with the shadow-catching shell displaced the same way.
+  const SEG_W = 288, SEG_H = 180;
+  const groundGeo = new THREE.SphereGeometry(R, SEG_W, SEG_H);
+  const shellGeo = new THREE.SphereGeometry(R + 0.045, SEG_W, SEG_H);
+  {
+    const gp = groundGeo.attributes.position;
+    const sp = shellGeo.attributes.position;
+    const colors = new Float32Array(gp.count * 3);
+    const base = new THREE.Color("#5D5EF8");
+    const hill = new THREE.Color("#7273ff");
+    const high = new THREE.Color("#9592ff");
+    const rock = new THREE.Color("#b7b2ff");
+    const snow = new THREE.Color("#f4f1ff");
+    const c = new THREE.Color();
+    const d = new THREE.Vector3();
+    for (let i = 0; i < gp.count; i++) {
+      d.set(gp.getX(i), gp.getY(i), gp.getZ(i)).normalize();
+      const h = heightAt(d);
+      gp.setXYZ(i, d.x * (R + h), d.y * (R + h), d.z * (R + h));
+      sp.setXYZ(i, d.x * (R + 0.045 + h), d.y * (R + 0.045 + h), d.z * (R + 0.045 + h));
+      // Grass deepens into lighter uplands, bare rock, then snow on the peaks.
+      const jitter = (terrainNoise(d.x * 23, d.y * 23, d.z * 23) - 0.5) * 0.12;
+      const t = h + jitter;
+      c.copy(base).lerp(hill, smoothstep(0.02, 0.5, t));
+      c.lerp(high, smoothstep(0.55, 1.0, t));
+      c.lerp(rock, smoothstep(1.05, 1.3, t));
+      c.lerp(snow, smoothstep(1.3, 1.45, t));
+      colors.set([c.r, c.g, c.b], i * 3);
+    }
+    groundGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    groundGeo.computeVertexNormals();
+  }
+  const ground = new THREE.Mesh(groundGeo, makeToon("#ffffff", { vertexColors: true }));
+  group.add(ground);
+
+  // Peaks too steep to climb: solid, so you go around them.
+  const blockedAt = (dir) => heightAt(dir) > HILL_MAX;
+
+  // Trees, rocks and flowers fill the gaps, standing on the terrain. Trees
+  // stop at the tree line; flowers keep to the low meadows.
+  const scatterOnGround = (count, r, make, maxH) => {
+    const g = new THREE.Group();
+    let made = 0;
+    for (let k = 0; k < 600 && made < count; k++) {
+      const dir = randomDirection(rng);
+      if (!isFree(dir, r)) continue;
+      const h = heightAt(dir);
+      if (h > maxH) continue;
+      const obj = make();
+      orientToSurface(obj, dir);
+      obj.rotateY(rng() * Math.PI * 2);
+      obj.position.copy(dir).multiplyScalar(R + h - (h > 0.02 ? 0.04 : 0));
+      g.add(obj);
+      placed.push({ dir, r });
+      if (obj.userData.solidR && h <= HILL_MAX) circles.push({ dir, r: obj.userData.solidR });
+      made++;
+    }
+    return g;
+  };
+  group.add(scatterOnGround(110, 0.32, () => makeTree(rng), 1.1));
+  // Boulders on the high slopes, smaller rocks below.
+  group.add(scatterOnGround(30, 0.25, () => makeRock(rng), 3));
   const flowerColors = ["#b18bff", "#7fc4ff", "#9bd0ff", "#ff9bd0", "#c8a0ff", "#ffe0a3"];
   let fi = 0;
-  group.add(scatter(90, 0.08, () => makeFlower(flowerColors[fi++ % flowerColors.length])));
+  group.add(
+    scatterOnGround(110, 0.08, () => makeFlower(flowerColors[fi++ % flowerColors.length]), 0.7)
+  );
 
   // A little sailboat circling the sea.
   const boat = makeBoat();
@@ -909,7 +1039,7 @@ export function createPlanet() {
     const dir = randomDirection(rng);
     const cloud = makeCloud();
     orientToSurface(cloud, dir);
-    cloud.position.copy(dir).multiplyScalar(R + 2.2);
+    cloud.position.copy(dir).multiplyScalar(R + 3.4);
     clouds.add(cloud);
   }
   group.add(clouds);
@@ -1022,7 +1152,7 @@ export function createPlanet() {
 
   // Invisible shell just above the ground/road/sea that only shows shadows.
   const shadowShell = new THREE.Mesh(
-    new THREE.SphereGeometry(R + 0.045, 160, 120),
+    shellGeo,
     new THREE.ShadowMaterial({ color: "#1b1c5e", opacity: 0.45, depthWrite: false })
   );
   shadowShell.receiveShadow = true;
@@ -1101,6 +1231,23 @@ export function createPlanet() {
           dir.copy(tmp).applyQuaternion(sea.mesh.quaternion);
         }
       }
+      // Peaks: too steep to climb, so step back down the slope.
+      if (blockedAt(dir)) {
+        hit = "slope";
+        const e = 0.12 / R;
+        const t1 = new THREE.Vector3(1, 0, 0).cross(dir);
+        if (t1.lengthSq() < 1e-6) t1.set(0, 0, 1).cross(dir);
+        t1.normalize();
+        const t2 = new THREE.Vector3().crossVectors(dir, t1);
+        const h0 = heightAt(dir);
+        const gx = heightAt(dir.clone().addScaledVector(t1, e).normalize()) - h0;
+        const gz = heightAt(dir.clone().addScaledVector(t2, e).normalize()) - h0;
+        const g = t1.multiplyScalar(gx).addScaledVector(t2, gz);
+        if (g.lengthSq() > 1e-10) {
+          const step = Math.min(0.15, (h0 - HILL_MAX) * 0.6 + 0.02) / R;
+          dir.addScaledVector(g.normalize(), -step).normalize();
+        }
+      }
       if (!hit) {
         hit = before;
         break;
@@ -1119,5 +1266,31 @@ export function createPlanet() {
   };
   const areas = AREAS.map((a) => ({ name: a.name, dir: a.dir }));
 
-  return { group, radius: R, clouds, moons, update, collide, spawn, areas, road: frames, signs: signSpots };
+  /** Ground normal (world space) at `dir`, from the height field. */
+  function normalAt(dir, out = new THREE.Vector3()) {
+    const e = 0.15;
+    const t1 = new THREE.Vector3(0, 1, 0).cross(dir);
+    if (t1.lengthSq() < 1e-6) t1.set(1, 0, 0).cross(dir);
+    t1.normalize();
+    const t2 = new THREE.Vector3().crossVectors(dir, t1);
+    const h0 = heightAt(dir);
+    const g1 = (heightAt(dir.clone().addScaledVector(t1, e / R).normalize()) - h0) / e;
+    const g2 = (heightAt(dir.clone().addScaledVector(t2, e / R).normalize()) - h0) / e;
+    return out.copy(dir).addScaledVector(t1, -g1).addScaledVector(t2, -g2).normalize();
+  }
+
+  return {
+    group,
+    radius: R,
+    clouds,
+    moons,
+    update,
+    collide,
+    heightAt,
+    normalAt,
+    spawn,
+    areas,
+    road: frames,
+    signs: signSpots,
+  };
 }

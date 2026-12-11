@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <title>Little Planet Walk</title>
+    <title>Willa's World</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -16,16 +16,17 @@
   <body>
     <div id="app"></div>
     <div id="hud">
-      <div class="title">Little Planet Walk</div>
-      <div class="subtitle">Willa's journey so far</div>
+      <div class="title">Willa's World</div>
+      <div class="subtitle">The journey so far</div>
       <div id="chapters"></div>
       <div class="hint">
         <span>W / ↑</span> forward &nbsp;·&nbsp; <span>S / ↓</span> back &nbsp;·&nbsp;
         <span>A D / ← →</span> turn &nbsp;·&nbsp; <span>F</span> free roam / get on / off Vespa &nbsp;·&nbsp; <span>R</span> autopilot &nbsp;·&nbsp;
-        <span>Drag</span> look around &nbsp;·&nbsp; <span>Scroll</span> zoom
+        <span>Drag</span> look around &nbsp;·&nbsp; <span>Scroll</span> zoom &nbsp;·&nbsp; <span>H</span> hide HUD
       </div>
     </div>
     <div id="prompt"></div>
+    <button id="hud-toggle" type="button" aria-label="Hide HUD" title="Hide HUD (H)">Hide HUD</button>
     <div id="area">
       <div class="chapter"></div>
       <div class="place"></div>

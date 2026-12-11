@@ -1,4 +1,4 @@
-# Little Planet Walk
+# Willa's World
 
 A flat-design 3D web scene of a little planet: ride a white Vespa along a road
 through the places of Willa's life so far — Kuningan, Tokyo, Numazu, Bandung,

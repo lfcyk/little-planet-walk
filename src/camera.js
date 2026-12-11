@@ -20,6 +20,7 @@ export class FollowCamera {
     this.upSmooth = opts.upSmooth ?? 8;
     this.planetRadius = opts.planetRadius ?? 6;
     this.surfaceMargin = opts.surfaceMargin ?? 1.0;
+    this.groundAt = opts.groundAt ?? (() => 0); // terrain height above the sphere
     this.minDistance = opts.minDistance ?? 4.0;
     this.maxDistance = opts.maxDistance ?? 12.0;
     this.initialized = false;
@@ -103,9 +104,10 @@ export class FollowCamera {
       this.camera.up.lerp(charUp, tu).normalize();
     }
 
-    // Hard safety clamp: never let the camera inside the planet sphere.
-    const minDist = this.planetRadius + this.surfaceMargin;
+    // Hard safety clamp: never let the camera inside the planet or a hill.
     const d = this.camera.position.length();
+    const ground = this.groundAt(this.camera.position.clone().divideScalar(d));
+    const minDist = this.planetRadius + this.surfaceMargin + ground;
     if (d < minDist) {
       this.camera.position.multiplyScalar(minDist / d);
     }

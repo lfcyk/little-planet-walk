@@ -326,3 +326,54 @@ body.touch #hud .hint {
     line-height: 1.35;
   }
 }
+
+/* ------------------------------------------------------ Hide the HUD (H) */
+
+#hud,
+#prompt,
+#area {
+  transition-property: opacity, transform, visibility;
+}
+
+body.hud-hidden #hud,
+body.hud-hidden #prompt,
+body.hud-hidden #area {
+  opacity: 0 !important;
+  visibility: hidden;
+}
+
+#hud-toggle {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  padding: 6px 12px;
+  border: 1px solid rgba(141, 180, 255, 0.3);
+  border-radius: 999px;
+  background: rgba(10, 14, 36, 0.6);
+  color: #e8edff;
+  font-family: "Fredoka", "Comic Sans MS", sans-serif;
+  font-size: 13px;
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 0.2s;
+}
+
+#hud-toggle:hover {
+  opacity: 1;
+}
+
+body.hud-hidden #hud-toggle {
+  opacity: 0.35;
+}
+
+body.hud-hidden #hud-toggle:hover {
+  opacity: 0.9;
+}
+
+/* On phones, keep it clear of the action buttons on the right. */
+body.touch #hud-toggle {
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom));
+}

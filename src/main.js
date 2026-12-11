@@ -35,6 +35,8 @@ const {
   moons,
   update: updateWorld,
   collide,
+  heightAt,
+  normalAt,
   spawn,
   areas,
   road,
@@ -54,6 +56,23 @@ const bikeFacing = spawn.forward.clone();
 character.mountBike();
 
 const promptEl = document.getElementById("prompt");
+
+// H (or the button) hides every overlay for a clean view; remembered between visits.
+const HUD_KEY = "lpw-hud-hidden";
+const hudToggle = document.getElementById("hud-toggle");
+function setHudHidden(hidden) {
+  document.body.classList.toggle("hud-hidden", hidden);
+  hudToggle.textContent = hidden ? "Show HUD" : "Hide HUD";
+  hudToggle.setAttribute("aria-label", hidden ? "Show HUD" : "Hide HUD");
+  hudToggle.title = hidden ? "Show HUD (H)" : "Hide HUD (H)";
+  localStorage.setItem(HUD_KEY, hidden ? "1" : "0");
+}
+setHudHidden(localStorage.getItem(HUD_KEY) === "1");
+hudToggle.addEventListener("click", () => {
+  setHudHidden(!document.body.classList.contains("hud-hidden"));
+  hudToggle.blur();
+});
+hudToggle.addEventListener("pointerdown", (e) => e.stopPropagation());
 const areaEl = document.getElementById("area");
 let currentArea = null;
 
@@ -118,6 +137,7 @@ const input = new Input();
 const touch = setupTouchControls(input);
 input.attachLook(document.getElementById("app"));
 const followCam = new FollowCamera(camera, {
+  groundAt: (dir) => heightAt(dir),
   distance: 4.0,
   lookHeight: 0.7,
   planetRadius: R,
@@ -146,13 +166,25 @@ function pushOutOf(pos, center, minDist) {
   pos.copy(center).normalize().applyAxisAngle(axis, min).multiplyScalar(R);
 }
 
+/** A surface point (length R) lifted onto the terrain. */
+function onGround(pos, out = new THREE.Vector3()) {
+  const dir = out.copy(pos).normalize();
+  return dir.multiplyScalar(R + heightAt(dir));
+}
+const groundPos = new THREE.Vector3();
+const groundUp = spawn.pos.clone().normalize(); // smoothed terrain normal, for tilting
+const _n = new THREE.Vector3();
+const _f = new THREE.Vector3();
+
 /** F: get on the bike when close to it, or get off when riding. */
 function toggleBike() {
   if (character.riding) {
     // Park where we are and step off to the left of the bike.
     bikePos.copy(charPos);
     bikeFacing.copy(facing);
-    character.parkBike(scene, bikePos, charUp, bikeFacing);
+    const bikeUp = normalAt(charUp);
+    const bikeFwd = bikeFacing.clone().addScaledVector(bikeUp, -bikeFacing.dot(bikeUp)).normalize();
+    character.parkBike(scene, onGround(bikePos), bikeUp, bikeFwd);
     const left = new THREE.Vector3().crossVectors(charUp, facing).normalize();
     charPos.addScaledVector(left, 0.3).setLength(R);
     collide(charPos, WALKER_RADIUS);
@@ -215,6 +247,7 @@ function animate() {
     if (autopilot) autopilot = false; // take the handlebars, still on the Vespa
     else toggleBike();
   }
+  if (input.consumePress("KeyH")) setHudHidden(!document.body.classList.contains("hud-hidden"));
   if (input.consumePress("KeyR") && character.riding && !autopilot) {
     autopilot = true;
     roadS = nearestRoadS(charPos);
@@ -316,22 +349,27 @@ function animate() {
   }
   facing.normalize();
 
-  character.faceDirection(charUp, facing);
-  character.setPosition(charPos);
+  // Stand on the terrain, leaning with the slope (smoothed so bumps don't jitter).
+  onGround(charPos, groundPos);
+  normalAt(charUp, _n).lerp(charUp, 0.35).normalize();
+  groundUp.lerp(_n, 1 - Math.exp(-10 * dt)).normalize();
+  _f.copy(facing).addScaledVector(groundUp, -facing.dot(groundUp)).normalize();
+  character.faceDirection(groundUp, _f);
+  character.setPosition(groundPos);
   character.update(dt, fwd * SPEED);
 
   // Keep the shadow camera centered on the rider, lit from the sun's side.
   sunTangent.copy(SUN_DIR).addScaledVector(charUp, -SUN_DIR.dot(charUp));
   if (sunTangent.lengthSq() < 1e-6) sunTangent.copy(facing);
   sunTangent.normalize();
-  shadowLight.target.position.copy(charPos);
+  shadowLight.target.position.copy(groundPos);
   shadowLight.position
-    .copy(charPos)
+    .copy(groundPos)
     .addScaledVector(charUp, 7)
     .addScaledVector(sunTangent, 3);
   shadowLight.target.updateMatrixWorld();
 
-  followCam.follow(charPos, charUp, facing, input, dt, { steering });
+  followCam.follow(groundPos, charUp, facing, input, dt, { steering });
 
   clouds.rotation.y += dt * 0.02;
   moons.rotation.y += dt * 0.04;

@@ -9,7 +9,7 @@ export const JOURNEY = {
     title: "Where it all started",
     lines: [
       "Grew up in Kuningan, Jawa Barat, and went to SMAN 2 Kuningan.",
-      "Won short-film contests and the informatics science olympiad in the regency.",
+      "Won short-film contests and the regional informatics science olympiad.",
       "Missed the national university exam, then won a MEXT scholarship to Japan.",
     ],
   },
