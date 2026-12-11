@@ -234,13 +234,59 @@ function nearestRoadS(pos) {
 const autoTarget = new THREE.Vector3();
 const autoAhead = new THREE.Vector3();
 
+// End card: rolling out of Yokohama finishes the journey (so far).
+const finaleEl = document.getElementById("finale");
+const finaleOpen = () => finaleEl.classList.contains("show");
+let finaleShown = false;
+function openFinale() {
+  finaleShown = true;
+  finaleEl.querySelector(".visited").replaceChildren(
+    ...areas.map((a, k) => {
+      const span = document.createElement("span");
+      const seen = chapterDots[k].classList.contains("seen");
+      span.className = seen ? "yes" : "";
+      span.textContent = `${seen ? "★" : "☆"} ${a.name}`;
+      return span;
+    })
+  );
+  finaleEl.classList.add("show");
+}
+function rideAgain() {
+  finaleEl.classList.remove("show");
+  if (!autopilot && character.riding) {
+    autopilot = true;
+    roadS = nearestRoadS(charPos);
+  }
+  // Show it again at the end of the next lap, not straight away.
+  setTimeout(() => (finaleShown = false), 20000);
+}
+function exploreFreely() {
+  finaleEl.classList.remove("show");
+  autopilot = false;
+  setTimeout(() => (finaleShown = false), 20000);
+}
+finaleEl.querySelector(".again").addEventListener("click", rideAgain);
+finaleEl.querySelector(".explore").addEventListener("click", exploreFreely);
+finaleEl.addEventListener("pointerdown", (e) => e.stopPropagation());
+window.addEventListener("keydown", (e) => {
+  if (!finaleOpen() || e.repeat) return;
+  if (e.code === "Enter" || e.code === "Escape" || e.code === "KeyR") rideAgain();
+  else if (e.code === "KeyF") exploreFreely();
+  else return;
+  // Don't let the same key also act in the game (F would get off the Vespa).
+  input.pressed.delete(e.code);
+});
+
 const clock = new THREE.Clock();
 
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
 
-  let { fwd, turn } = input.movement();
+  // Nothing moves while the end card is up.
+  const blocked = finaleOpen();
+  let { fwd, turn } = blocked ? { fwd: 0, turn: 0 } : input.movement();
+  if (blocked) input.pressed.clear();
   // Steering yourself snaps the camera back behind the rider.
   const steering = !autopilot && (fwd !== 0 || turn !== 0);
   if (input.consumePress("KeyF")) {
@@ -257,7 +303,8 @@ function animate() {
     // Advance along the road at a constant speed and steer toward a point ahead.
     const segLen = road.dirs[Math.floor(roadS) % ROAD_N].angleTo(road.dirs[(Math.floor(roadS) + 1) % ROAD_N]) * R;
     autoStartDelay = Math.max(0, autoStartDelay - dt);
-    const targetSpeed = autoStartDelay > 0 ? 0 : currentArea ? AUTO_SPEED_CITY : AUTO_SPEED_ROAD;
+    const targetSpeed =
+      blocked || autoStartDelay > 0 ? 0 : currentArea ? AUTO_SPEED_CITY : AUTO_SPEED_ROAD;
     autoSpeed += (targetSpeed - autoSpeed) * (1 - Math.exp(-2.5 * dt));
     roadS = (roadS + (autoSpeed * dt) / segLen) % ROAD_N;
     roadPoint(roadS, autoTarget);
@@ -317,7 +364,7 @@ function animate() {
           ? [{ code: "KeyF", label: "Ride Vespa" }]
           : []
   );
-  touch.setJoystick(!autopilot);
+  touch.setJoystick(!autopilot && !blocked);
   promptEl.classList.toggle("show", riding || nearBike);
 
   // Area banner: the name of the area you're in, if any.
@@ -328,6 +375,7 @@ function animate() {
   // The card stays up after you leave a city, until the next city replaces it,
   // so there's the whole ride in between to finish reading.
   if (area !== currentArea) {
+    if (currentArea === "Yokohama" && !area && !finaleShown) openFinale();
     currentArea = area;
     if (area) {
       showChapter(area);

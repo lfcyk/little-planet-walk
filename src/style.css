@@ -377,3 +377,213 @@ body.touch #hud-toggle {
   transform: translateX(-50%);
   bottom: calc(16px + env(safe-area-inset-bottom));
 }
+
+/* ------------------------------------------------------ End card */
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 8, 24, 0.45);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s, visibility 0.3s;
+  touch-action: auto;
+}
+
+.modal.show {
+  opacity: 1;
+  visibility: visible;
+}
+
+.modal .card {
+  width: min(440px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 20px 22px 18px;
+  border-radius: 18px;
+  background: rgba(14, 18, 46, 0.95);
+  border: 1px solid rgba(255, 224, 122, 0.35);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  font-family: "Fredoka", "Comic Sans MS", sans-serif;
+  transform: translateY(10px) scale(0.98);
+  transition: transform 0.3s;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.modal.show .card {
+  transform: none;
+}
+
+.modal .kicker {
+  font-size: 12px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: #8db4ff;
+}
+
+.modal h2 {
+  margin-top: 4px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #ffe07a;
+}
+
+.modal .lede {
+  margin-top: 8px;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  opacity: 0.92;
+}
+
+.modal button,
+.modal .links a {
+  font-family: inherit;
+  font-weight: 600;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.modal kbd {
+  margin-left: 6px;
+  font-family: inherit;
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+body.touch .modal kbd {
+  display: none;
+}
+
+#finale .visited {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 12px;
+}
+
+#finale .visited span {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px dashed rgba(255, 224, 122, 0.4);
+  opacity: 0.55;
+}
+
+#finale .visited span.yes {
+  border-style: solid;
+  background: rgba(255, 224, 122, 0.18);
+  opacity: 1;
+}
+
+#finale .links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+#finale .links a {
+  padding: 7px 14px;
+  font-size: 14px;
+  color: #e8edff;
+  background: rgba(141, 180, 255, 0.16);
+  border: 1px solid rgba(141, 180, 255, 0.35);
+}
+
+#finale .links a:hover {
+  background: rgba(141, 180, 255, 0.3);
+}
+
+#finale .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+#finale .buttons button {
+  padding: 9px 16px;
+  font-size: 15px;
+  color: #1a1f3d;
+}
+
+#finale .again {
+  background: #ffe07a;
+}
+
+#finale .explore {
+  background: #8db4ff;
+}
+
+#finale .links {
+  align-items: center;
+}
+
+#finale .links a.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+#finale .links a.icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* End card layout: places as small tags under the title, the two main
+   choices centred, contact links small along the bottom. */
+#finale .visited {
+  gap: 3px;
+  margin-top: 8px;
+  font-size: 10px;
+}
+
+#finale .visited span {
+  padding: 1px 6px;
+}
+
+#finale .buttons {
+  justify-content: center;
+  margin-top: 18px;
+}
+
+#finale .buttons button {
+  padding: 10px 20px;
+  font-size: 16px;
+}
+
+#finale .links {
+  justify-content: center;
+  gap: 6px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(141, 180, 255, 0.15);
+}
+
+#finale .links a {
+  padding: 4px 11px;
+  font-size: 12px;
+}
+
+#finale .links a.icon {
+  width: 28px;
+  height: 28px;
+}
+
+#finale .links a.icon svg {
+  width: 13px;
+  height: 13px;
+}
