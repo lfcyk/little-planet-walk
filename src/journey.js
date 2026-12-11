@@ -10,7 +10,7 @@ export const JOURNEY = {
     lines: [
       "Grew up in Kuningan, Jawa Barat, and went to SMAN 2 Kuningan.",
       "Won short-film contests and the regional informatics science olympiad.",
-      "Missed the national university exam, then won a MEXT scholarship to Japan.",
+      "Didn't pass the national university exam, then won a MEXT scholarship to Japan.",
     ],
   },
   Tokyo: {

@@ -192,7 +192,7 @@ export function makeSandworm() {
     return [u, yOf(u), du / l, dy / l];
   };
   const S_START = sOfU(-2 * HALF + 0.3); // head waiting under the sand
-  const S_HOLD = sOfU(-0.3 * HALF); // head up, leaning toward the rider
+  const S_HOLD = sOfU(0); // halfway along the arch: head level, facing the rider
   const S_DIVE = sOfU(HALF); // head meets the sand again
   const S_END = S_DIVE + SEGS * SPACING + 1.0; // tail fully under
 
