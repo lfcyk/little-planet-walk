@@ -12,12 +12,22 @@ export function setupTouchControls(input) {
   if (!isTouchDevice) return { setActions() {}, setJoystick() {} };
   document.body.classList.add("touch");
 
-  // --- Joystick
+  // --- Joystick: touch anywhere in the lower-left zone and the stick
+  // appears under your thumb, so you never miss it while watching the road.
+  const zone = root.querySelector(".stick-zone");
   const stick = root.querySelector(".stick");
   const knob = root.querySelector(".knob");
-  const RADIUS = 48;
+  const RADIUS = 56;
+  const DEAD = 0.12;
   let stickId = null;
   let origin = null;
+  // Dead zone, then a curve: small pushes are gentle, a full push is full speed.
+  const shape = (v) => {
+    const a = Math.abs(v);
+    if (a < DEAD) return 0;
+    const t = (a - DEAD) / (1 - DEAD);
+    return Math.sign(v) * t * t * (0.4 + 0.6 * t);
+  };
   const moveKnob = (dx, dy) => {
     const len = Math.hypot(dx, dy);
     if (len > RADIUS) {
@@ -25,34 +35,46 @@ export function setupTouchControls(input) {
       dy *= RADIUS / len;
     }
     knob.style.transform = `translate(${dx}px, ${dy}px)`;
-    // Small dead zone so a resting thumb doesn't creep.
-    const dead = (v) => (Math.abs(v) < 0.15 ? 0 : v);
-    input.touchTurn = dead(dx / RADIUS);
-    input.touchFwd = dead(-dy / RADIUS);
+    input.touchTurn = shape(dx / RADIUS);
+    input.touchFwd = shape(-dy / RADIUS);
   };
   const release = () => {
     stickId = null;
     knob.style.transform = "";
+    stick.style.left = "";
+    stick.style.top = "";
+    stick.classList.remove("active");
     input.touchTurn = 0;
     input.touchFwd = 0;
   };
-  stick.addEventListener("pointerdown", (e) => {
+  zone.addEventListener("pointerdown", (e) => {
+    if (stickId !== null) return;
     stickId = e.pointerId;
-    const r = stick.getBoundingClientRect();
-    origin = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const z = zone.getBoundingClientRect();
+    const half = stick.offsetWidth / 2;
+    // Centre the stick on the thumb, kept fully inside the zone.
+    const x = Math.min(Math.max(e.clientX, z.left + half), z.right - half);
+    const y = Math.min(Math.max(e.clientY, z.top + half), z.bottom - half);
+    stick.style.left = `${x - z.left - half}px`;
+    stick.style.top = `${y - z.top - half}px`;
+    stick.classList.add("active");
+    origin = { x, y };
     try {
-      stick.setPointerCapture(e.pointerId);
+      zone.setPointerCapture(e.pointerId);
     } catch {
       // Synthetic or already-released pointer: fine, we still track it.
     }
     moveKnob(e.clientX - origin.x, e.clientY - origin.y);
     e.preventDefault();
   });
-  stick.addEventListener("pointermove", (e) => {
+  zone.addEventListener("pointermove", (e) => {
     if (e.pointerId === stickId) moveKnob(e.clientX - origin.x, e.clientY - origin.y);
   });
-  stick.addEventListener("pointerup", release);
-  stick.addEventListener("pointercancel", release);
+  const end = (e) => {
+    if (e.pointerId === stickId) release();
+  };
+  zone.addEventListener("pointerup", end);
+  zone.addEventListener("pointercancel", end);
 
   // --- Action buttons (labels set every frame from the game state)
   const buttons = [...root.querySelectorAll(".action")];
@@ -78,12 +100,12 @@ export function setupTouchControls(input) {
       lastPinch = d;
     }
   });
-  const end = (e) => {
+  const endPinch = (e) => {
     touches.delete(e.pointerId);
     if (touches.size < 2) lastPinch = null;
   };
-  app.addEventListener("pointerup", end);
-  app.addEventListener("pointercancel", end);
+  app.addEventListener("pointerup", endPinch);
+  app.addEventListener("pointercancel", endPinch);
 
   let lastKey = "";
   return {
@@ -105,7 +127,7 @@ export function setupTouchControls(input) {
     },
     /** The joystick only matters when you steer yourself. */
     setJoystick(visible) {
-      stick.classList.toggle("show", visible);
+      zone.classList.toggle("show", visible);
       if (!visible && stickId !== null) release();
     },
   };

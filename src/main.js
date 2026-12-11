@@ -150,10 +150,45 @@ const charUp = spawn.pos.clone().normalize();
 const facing = spawn.forward.clone();
 const turnQ = new THREE.Quaternion();
 
-const RIDE_SPEED = 5.0;
-const RIDE_TURN = 2.6;
+const RIDE_SPEED = 4.2;
+const RIDE_TURN = 2.9;
 const WALK_SPEED = 1.3;
 const WALK_TURN = 3.2;
+
+// Smoothed controls: speed and turning ease in and out instead of snapping,
+// so a quick tap of a key (or a small nudge of the stick) is a small change.
+let ctrlFwd = 0;
+let ctrlTurn = 0;
+const approach = (cur, target, rate, dt) => {
+  const d = target - cur;
+  const step = rate * dt;
+  return Math.abs(d) <= step ? target : cur + Math.sign(d) * step;
+};
+
+// Steer assist: look a little way ahead and, if the way is blocked, ease the
+// heading toward the nearest clear gap (unless you're steering the other way).
+const ASSIST_ANGLES = [0.18, 0.36, 0.55, 0.8, 1.1];
+const _probe = new THREE.Vector3();
+const _heading = new THREE.Vector3();
+function blockedAlong(heading, dist, r) {
+  for (const k of [0.5, 1]) {
+    _probe.copy(charPos).addScaledVector(heading, dist * k).setLength(R);
+    if (collide(_probe, r)) return true;
+  }
+  return false;
+}
+/** Angle (around charUp) to the nearest clear heading: 0 if straight is clear, null if boxed in. */
+function clearHeading(dist, r, prefer) {
+  if (!blockedAlong(facing, dist, r)) return 0;
+  for (const a of ASSIST_ANGLES) {
+    for (const sgn of prefer >= 0 ? [1, -1] : [-1, 1]) {
+      _heading.copy(facing).applyAxisAngle(charUp, a * sgn);
+      if (!blockedAlong(_heading, dist, r)) return a * sgn;
+    }
+  }
+  return null;
+}
+const _prevPos = new THREE.Vector3();
 
 /** Push `pos` out of a circle on the sphere (used for the parked bike). */
 function pushOutOf(pos, center, minDist) {
@@ -323,6 +358,37 @@ function animate() {
 
   charUp.copy(charPos).normalize();
 
+  if (autopilot) {
+    ctrlFwd = fwd;
+    ctrlTurn = 0;
+  } else {
+    // The Vespa gathers speed gently and brakes quicker; walking is snappier.
+    const speedingUp = Math.abs(fwd) > Math.abs(ctrlFwd) && Math.sign(fwd) !== -Math.sign(ctrlFwd);
+    const rate = riding ? (speedingUp ? 1.6 : 3.5) : speedingUp ? 5 : 8;
+    ctrlFwd = approach(ctrlFwd, fwd, rate, dt);
+    ctrlTurn = approach(ctrlTurn, turn, turn === 0 ? 9 : 5, dt);
+    fwd = ctrlFwd;
+    turn = ctrlTurn;
+
+    // Steer assist when heading forward into something.
+    if (fwd > 0.05) {
+      const r = riding ? RIDER_RADIUS : WALKER_RADIUS;
+      const lookahead = riding ? 0.35 + fwd * SPEED * 0.22 : 0.4;
+      // Turning right is a negative angle around charUp.
+      const prefer = turn !== 0 ? -turn : 0;
+      const gap = clearHeading(lookahead, r, prefer);
+      if (gap === null) {
+        // Boxed in ahead: ease off rather than ram it.
+        ctrlFwd = approach(ctrlFwd, 0.25, 4, dt);
+        fwd = ctrlFwd;
+      } else if (gap !== 0 && !(Math.abs(turn) > 0.5 && Math.sign(gap) === Math.sign(turn))) {
+        const step = Math.sign(gap) * Math.min(Math.abs(gap), (riding ? 2.0 : 3.0) * dt);
+        facing.applyAxisAngle(charUp, step);
+      }
+    }
+  }
+  _prevPos.copy(charPos);
+
   // Turn the rider's heading around its local up axis.
   // Negative sign: from the behind-the-rider camera, a "right" turn on screen
   // is a negative rotation around the up axis.
@@ -342,7 +408,15 @@ function animate() {
     charPos.setLength(R);
   }
   // Solid world: slide along houses, trees, lamps, rocks, hills and the waterline.
-  if (!autopilot) collide(charPos, riding ? RIDER_RADIUS : WALKER_RADIUS);
+  if (!autopilot && collide(charPos, riding ? RIDER_RADIUS : WALKER_RADIUS) && fwd !== 0) {
+    // Lose the speed you couldn't use, so pushing into a wall doesn't keep
+    // you at full throttle (and launch you off when you slip past it).
+    const wanted = Math.abs(fwd) * SPEED * dt;
+    const got = charPos.distanceTo(_prevPos);
+    const keep = THREE.MathUtils.clamp(got / wanted, 0.3, 1);
+    ctrlFwd *= keep;
+    fwd = ctrlFwd;
+  }
   if (!riding) pushOutOf(charPos, bikePos, PARKED_BIKE_RADIUS + WALKER_RADIUS);
 
   // "Press F" prompt when standing next to the bike.
@@ -417,7 +491,7 @@ function animate() {
     .addScaledVector(sunTangent, 3);
   shadowLight.target.updateMatrixWorld();
 
-  followCam.follow(groundPos, charUp, facing, input, dt, { steering });
+  followCam.follow(groundPos, charUp, facing, input, dt, { steering, speed: fwd * SPEED });
 
   clouds.rotation.y += dt * 0.02;
   moons.rotation.y += dt * 0.04;

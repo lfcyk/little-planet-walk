@@ -208,21 +208,40 @@ body.touch #hud .hint {
   display: none;
 }
 
-#touch .stick {
+/* Touch anywhere in the lower-left zone; the stick jumps to your thumb. */
+#touch .stick-zone {
   position: fixed;
-  left: calc(28px + env(safe-area-inset-left));
-  bottom: calc(28px + env(safe-area-inset-bottom));
-  width: 128px;
-  height: 128px;
-  border-radius: 50%;
-  background: rgba(10, 14, 36, 0.45);
-  border: 2px solid rgba(141, 180, 255, 0.35);
+  left: 0;
+  bottom: 0;
+  width: min(56vw, 360px);
+  height: min(55vh, 380px);
   display: none;
   touch-action: none;
 }
 
-#touch .stick.show {
+#touch .stick-zone.show {
   display: block;
+}
+
+#touch .stick {
+  position: absolute;
+  left: calc(24px + env(safe-area-inset-left));
+  top: auto;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  width: 144px;
+  height: 144px;
+  border-radius: 50%;
+  background: rgba(10, 14, 36, 0.45);
+  border: 2px solid rgba(141, 180, 255, 0.35);
+  opacity: 0.6;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+#touch .stick.active {
+  bottom: auto;
+  opacity: 1;
+  transition: none;
 }
 
 #touch .knob {
@@ -372,6 +391,7 @@ body.hud-hidden #hud-toggle:hover {
 
 /* On phones, keep it clear of the action buttons on the right. */
 body.touch #hud-toggle {
+  z-index: 5;
   right: auto;
   left: 50%;
   transform: translateX(-50%);

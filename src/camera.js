@@ -31,13 +31,14 @@ export class FollowCamera {
     this.minPitch = opts.minPitch ?? 0.32; // low, but above most trees and houses
     this.maxPitch = opts.maxPitch ?? 1.45; // nearly overhead, never flipping
     this.look = new THREE.Vector3();
+    this.lead = 0; // how far ahead of the rider we aim, grows with speed
   }
 
   /**
    * `steering`: the player is driving/turning themselves this frame, which
    * hands the view straight back to behind the rider.
    */
-  follow(charPos, charUp, facing, input, dt, { steering = false } = {}) {
+  follow(charPos, charUp, facing, input, dt, { steering = false, speed = 0 } = {}) {
     // Drag to look around.
     const look = input.consumeLook();
     if (look.dx !== 0 || look.dy !== 0 || look.active) this.sinceLook = 0;
@@ -119,9 +120,13 @@ export class FollowCamera {
       .copy(charUp)
       .multiplyScalar(Math.cos(this.aimAngle) * this.planetRadius * this.aimCenter)
       .addScaledVector(view, Math.sin(this.aimAngle) * this.planetRadius * this.aimCenter);
+    // Moving forward, aim a little ahead so what's coming is in view sooner.
+    const leadTarget = THREE.MathUtils.clamp(speed * 0.18, 0, 0.9);
+    this.lead += (leadTarget - this.lead) * (1 - Math.exp(-2 * dt));
     this.look
       .copy(charPos)
       .addScaledVector(charUp, this.lookHeight)
+      .addScaledVector(facing, this.lead)
       .lerp(aimFar, zoom);
     this.camera.lookAt(this.look);
   }

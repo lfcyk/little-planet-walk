@@ -31,7 +31,15 @@ npm run preview    # serve the production build locally
 | `S` / `↓`          | Ride backward              |
 | `A` / `←`          | Turn left                  |
 | `D` / `→`          | Turn right                 |
-| `Scroll`           | Zoom in / out              |
+| `F`                | Free roam / get on or off the Vespa |
+| `R`                | Back to autopilot          |
+| Drag               | Look around                |
+| `Scroll` / pinch   | Zoom in / out              |
+| Touch: lower-left  | Joystick (appears under your thumb) |
+
+Speed and turning ease in and out, and a gentle steer assist nudges you around
+trees, houses and other obstacles just ahead (it never fights a turn you're
+making yourself).
 
 ## How it works
 
