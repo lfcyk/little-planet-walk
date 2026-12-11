@@ -31,6 +31,8 @@ function tube(from, to, r1, r2, mat, seg = 8) {
   return m;
 }
 const v = (x, y, z = 0) => new THREE.Vector3(x, y, z);
+/** Add `child` to `parent` and return the child (so it can be transformed). */
+const put = (parent, child) => (parent.add(child), child);
 const hasDOM = typeof document !== "undefined";
 
 // ---------------------------------------------------------------------------
@@ -40,41 +42,70 @@ const hasDOM = typeof document !== "undefined";
 // ---------------------------------------------------------------------------
 
 function makeWormHead(bodyMat, darkMat) {
-  // Built pointing along +X. Three lips on hinges at the rim: closed they
-  // meet in a point over the mouth, open they peel right back.
+  // Built pointing along +X. A round, gaping maw: a thick fleshy lip, rings
+  // of hooked teeth pointing in toward the throat, and a ribbed gullet that
+  // runs deep into the body. Closing puckers the lip and folds the teeth in.
   const h = new THREE.Group();
-  h.add(mesh(new THREE.CylinderGeometry(0.42, 0.36, 0.3, 20), bodyMat, -0.1, 0, 0)).rotation.z = Math.PI / 2;
-  const lips = [];
-  for (let i = 0; i < 3; i++) {
-    const lip = new THREE.Group();
-    lip.rotation.x = (i / 3) * Math.PI * 2;
-    const hinge = new THREE.Group();
-    hinge.position.set(0.04, 0.36, 0);
-    const petal = mesh(new THREE.SphereGeometry(0.5, 14, 8), bodyMat, 0.25, 0, 0);
-    petal.scale.set(0.5, 0.12, 0.62);
-    hinge.add(petal);
-    lip.add(hinge);
-    h.add(lip);
-    lips.push(hinge);
-  }
-  // Dark gullet and two rings of teeth pointing in toward the throat
-  h.add(mesh(new THREE.CircleGeometry(0.34, 24), darkMat, 0.05, 0, 0)).rotation.y = Math.PI / 2;
+  const RIM = 0.44; // mouth radius (a little wider than the body)
+  const lipMat = toon("#c9a073");
+  const flesh = toon("#b0605a");
+  const fleshDeep = toon("#7a343a");
   const toothMat = toon("#f4ead2");
-  for (const [ring, count, len] of [[0.31, 20, 0.11], [0.2, 14, 0.08]]) {
+  // Neck flaring out to the rim (open-ended, so the mouth stays hollow)
+  const neck = put(h, mesh(new THREE.CylinderGeometry(RIM, 0.37, 0.5, 28, 1, true), bodyMat, -0.25, 0, 0));
+  neck.rotation.z = -Math.PI / 2;
+
+  const mouth = new THREE.Group(); // scaled to pucker / gape
+  h.add(mouth);
+  // Thick lip around the opening, with a fleshy inner rim
+  put(mouth, mesh(new THREE.TorusGeometry(RIM, 0.075, 10, 36), lipMat)).rotation.y = Math.PI / 2;
+  put(mouth, mesh(new THREE.TorusGeometry(RIM - 0.08, 0.04, 8, 36), flesh, -0.03, 0, 0)).rotation.y = Math.PI / 2;
+  // Ribbed gullet: rings stepping back and narrowing into the dark
+  const gullet = put(mouth, mesh(new THREE.CylinderGeometry(RIM - 0.06, 0.13, 0.34, 28, 1, true), fleshDeep, -0.19, 0, 0));
+  gullet.rotation.z = -Math.PI / 2;
+  gullet.material = fleshDeep.clone();
+  gullet.material.side = THREE.BackSide;
+  for (let k = 0; k < 6; k++) {
+    const f = k / 6;
+    const r = (RIM - 0.08) * (1 - f * 0.65);
+    put(mouth, mesh(new THREE.TorusGeometry(r, 0.02, 6, 28), k % 2 ? flesh : fleshDeep, -0.06 - f * 0.28, 0, 0)).rotation.y = Math.PI / 2;
+  }
+  put(mouth, mesh(new THREE.CircleGeometry(0.15, 16), darkMat, -0.355, 0, 0)).rotation.y = Math.PI / 2;
+
+  // Rings of hooked teeth, big at the lip and smaller deeper in. Each tooth
+  // sits on a pivot so it can fold in when the mouth closes.
+  const teeth = [];
+  for (const [ring, count, len, x, rad] of [
+    [RIM - 0.09, 22, 0.17, -0.02, 0.032],
+    [RIM - 0.16, 18, 0.12, -0.13, 0.025],
+    [RIM - 0.24, 14, 0.08, -0.25, 0.018],
+  ]) {
     for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2;
-      const t = mesh(new THREE.ConeGeometry(0.02, len, 5), toothMat, 0.07, Math.cos(a) * ring, Math.sin(a) * ring);
-      t.quaternion.setFromUnitVectors(v(0, 1, 0), v(0.3, -Math.cos(a), -Math.sin(a)).normalize());
-      h.add(t);
+      const a = (i / count) * Math.PI * 2 + ring;
+      const pivot = new THREE.Group();
+      pivot.position.set(x, Math.cos(a) * ring, Math.sin(a) * ring);
+      // Point inward (toward the axis) and back down the throat
+      pivot.userData.inward = v(0, -Math.cos(a), -Math.sin(a));
+      const tooth = mesh(new THREE.ConeGeometry(rad, len, 5), toothMat, 0, len / 2, 0);
+      pivot.add(tooth);
+      mouth.add(pivot);
+      teeth.push(pivot);
     }
   }
-  // Pivots run from closed (-0.95, lips folded over the mouth) to open (1.15)
+  const dir = new THREE.Vector3();
   h.userData.setOpen = (k) => {
-    for (const hinge of lips) hinge.rotation.z = -0.95 + k * 2.1;
+    // Gape wide when open; pucker to a smaller opening when closed
+    const s = 0.62 + 0.38 * k;
+    mouth.scale.set(1, s, s);
+    for (const p of teeth) {
+      dir.copy(p.userData.inward).multiplyScalar(1).add(v(-0.25 - (1 - k) * 0.6, 0, 0)).normalize();
+      p.quaternion.setFromUnitVectors(Y_AXIS, dir);
+    }
   };
   h.userData.setOpen(0);
   return h;
 }
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 const ease = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
@@ -166,7 +197,7 @@ export function makeSandworm() {
   const S_END = S_DIVE + SEGS * SPACING + 1.0; // tail fully under
 
   // Timeline (seconds)
-  const T_RISE = 2.0, T_UP = 3.8, T_OPEN = 4.3, T_CLOSE = 7.6, T_DIVE = 8.1, T_GONE = 11.6, CYCLE = 15;
+  const T_RISE = 2.0, T_UP = 3.8, T_DIVE = 8.1, T_GONE = 11.6, CYCLE = 15;
   const aim = new THREE.Vector3(0, 0, 1); // frozen each time it surfaces
   const riderLocal = new THREE.Vector3();
   let aimedCycle = -1;
@@ -210,18 +241,15 @@ export function makeSandworm() {
       else if (c < T_GONE) s = S_HOLD + (S_END - S_HOLD) * ((c - T_DIVE) / (T_GONE - T_DIVE)) ** 1.6;
       else s = S_END;
 
-      let open = 0;
-      if (c >= T_UP && c < T_OPEN) open = ease((c - T_UP) / (T_OPEN - T_UP));
-      else if (c >= T_OPEN && c < T_CLOSE) open = 1 - Math.max(0, Math.sin((c - T_OPEN) * 6)) * 0.08;
-      else if (c >= T_CLOSE && c < T_DIVE) open = 1 - ease((c - T_CLOSE) / (T_DIVE - T_CLOSE));
-      head.userData.setOpen(open);
+      // The mouth stays wide open; the lip just flexes a little, like breathing
+      head.userData.setOpen(0.9 + 0.1 * Math.sin(t * 2.4));
 
       const holding = c >= T_UP && c < T_DIVE;
       const hy = place(head, s, X);
       if (holding) head.quaternion.multiply(roll.setFromAxisAngle(X, Math.sin(t * 2.2) * 0.15));
       head.visible = hy > -0.25 && c >= T_RISE;
       segs.forEach((seg, i) => {
-        const sSeg = s - 0.3 - i * SPACING;
+        const sSeg = s - 0.75 - i * SPACING;
         if (sSeg <= 0 || c < T_RISE) return void (seg.visible = false);
         const y = place(seg, sSeg, Y);
         seg.visible = y > -0.35;
@@ -327,7 +355,7 @@ export function makeNorthernCastle(rng, planetRadius = 8) {
   g.add(mesh(new THREE.BoxGeometry(0.22, 0.32, 0.02), wood, 0, 0.16, -0.14));
   // A tall square tower beside the keep
   g.add(mesh(new THREE.BoxGeometry(0.34, 1.6 + FOUND, 0.34), stoneDark, 0.68, (1.6 - FOUND) / 2, -0.55));
-  g.add(mesh(new THREE.ConeGeometry(0.3, 0.4, 4), snow, 0.68, 1.8, -0.55)).rotation.y = Math.PI / 4;
+  put(g, mesh(new THREE.ConeGeometry(0.3, 0.4, 4), snow, 0.68, 1.8, -0.55)).rotation.y = Math.PI / 4;
   // Grey-and-white banners on the walls
   for (const x of [-0.75, 0.75]) {
     g.add(mesh(new THREE.BoxGeometry(0.16, 0.28, 0.01), toon("#d9dbe6"), x, H - 0.12, D / 2 + 0.08));
@@ -375,7 +403,7 @@ export function makeGardenBots(rng) {
   pip.add(mesh(new THREE.SphereGeometry(0.09, 14, 10), toon("#3d3b4a"), 0, 0.09, 0));
   const torso = new THREE.Group();
   torso.position.y = 0.17;
-  torso.add(mesh(new THREE.SphereGeometry(0.17, 18, 14), mint, 0, 0.15, 0)).scale.set(1, 0.95, 0.9);
+  put(torso, mesh(new THREE.SphereGeometry(0.17, 18, 14), mint, 0, 0.15, 0)).scale.set(1, 0.95, 0.9);
   torso.add(mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.03, 18), cream, 0, 0.1, 0));
   // Wide face screen with two smiling eyes
   torso.add(mesh(new THREE.SphereGeometry(0.13, 16, 10, -0.9, 1.8, 0.9, 0.9), basic("#203040"), 0, 0.17, 0.035));
@@ -413,8 +441,8 @@ export function makeGardenBots(rng) {
 
   // "Zumi": a small orange drone with a ring rotor, looping over the garden
   const zumi = new THREE.Group();
-  zumi.add(mesh(new THREE.SphereGeometry(0.08, 14, 10), toon("#ff9f5a"))).scale.set(1, 0.8, 1);
-  zumi.add(mesh(new THREE.TorusGeometry(0.11, 0.012, 6, 20), toon("#fff6e6"), 0, 0.02, 0)).rotation.x = Math.PI / 2;
+  put(zumi, mesh(new THREE.SphereGeometry(0.08, 14, 10), toon("#ff9f5a"))).scale.set(1, 0.8, 1);
+  put(zumi, mesh(new THREE.TorusGeometry(0.11, 0.012, 6, 20), toon("#fff6e6"), 0, 0.02, 0)).rotation.x = Math.PI / 2;
   const light = mesh(new THREE.SphereGeometry(0.018, 8, 6), basic("#7fffd0"), 0, 0.0, 0.075);
   zumi.add(light);
   g.add(zumi);
@@ -481,8 +509,8 @@ function makeFrozenCraft() {
     const wing = mesh(new THREE.BoxGeometry(0.34, 0.03, 0.28), trim, -0.05, -0.02, sz * 0.26);
     wing.rotation.y = sz * 0.25;
     s.add(wing);
-    s.add(mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.2, 10), hull, -0.3, -0.02, sz * 0.36)).rotation.z = Math.PI / 2;
-    s.add(mesh(new THREE.CircleGeometry(0.05, 10), glow, -0.405, -0.02, sz * 0.36)).rotation.y = -Math.PI / 2;
+    put(s, mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.2, 10), hull, -0.3, -0.02, sz * 0.36)).rotation.z = Math.PI / 2;
+    put(s, mesh(new THREE.CircleGeometry(0.05, 10), glow, -0.405, -0.02, sz * 0.36)).rotation.y = -Math.PI / 2;
   }
   return s;
 }
@@ -585,16 +613,16 @@ export function makeOrbitalShip() {
   const grey = toon("#9aa0b8");
   const gold = toon("#e8c06a");
   // Spine along +Z (forward)
-  g.add(mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.6, 12), grey, 0, 0, 0)).rotation.x = Math.PI / 2;
+  put(g, mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.6, 12), grey, 0, 0, 0)).rotation.x = Math.PI / 2;
   // Command module at the front
-  g.add(mesh(new THREE.SphereGeometry(0.22, 16, 12), white, 0, 0, 0.85)).scale.set(1, 1, 1.4);
+  put(g, mesh(new THREE.SphereGeometry(0.22, 16, 12), white, 0, 0, 0.85)).scale.set(1, 1, 1.4);
   g.add(mesh(new THREE.BoxGeometry(0.2, 0.05, 0.02), basic("#4f7dff"), 0, 0.08, 1.15));
   // Fuel tanks wrapped in gold foil
   for (const z of [-0.15, 0.15]) {
-    g.add(mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.26, 16), gold, 0, 0, z)).rotation.x = Math.PI / 2;
+    put(g, mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.26, 16), gold, 0, 0, z)).rotation.x = Math.PI / 2;
   }
   // Engine bell with a red glow
-  g.add(mesh(new THREE.CylinderGeometry(0.12, 0.24, 0.3, 16), grey, 0, 0, -0.9)).rotation.x = Math.PI / 2;
+  put(g, mesh(new THREE.CylinderGeometry(0.12, 0.24, 0.3, 16), grey, 0, 0, -0.9)).rotation.x = Math.PI / 2;
   const flame = mesh(new THREE.ConeGeometry(0.2, 0.7, 14), new THREE.MeshBasicMaterial({ color: "#ff4a3a", transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }), 0, 0, -1.38);
   flame.rotation.x = -Math.PI / 2;
   g.add(flame);
@@ -603,7 +631,7 @@ export function makeOrbitalShip() {
   spin.position.z = 0.45;
   for (const sy of [-1, 1]) {
     spin.add(tube(v(0, 0, 0), v(0, sy * 0.7, 0), 0.025, 0.025, grey, 6));
-    spin.add(mesh(new THREE.CapsuleGeometry(0.1, 0.18, 4, 10), white, 0, sy * 0.78, 0)).rotation.x = Math.PI / 2;
+    put(spin, mesh(new THREE.CapsuleGeometry(0.1, 0.18, 4, 10), white, 0, sy * 0.78, 0)).rotation.x = Math.PI / 2;
   }
   g.add(spin);
 
@@ -676,7 +704,7 @@ export function makeTimeMachine() {
   pod.rotation.set(0.35, 0.4, -0.5);
   const silver = toon("#d6d9e6");
   pod.add(mesh(new THREE.SphereGeometry(0.42, 24, 18), silver));
-  pod.add(mesh(new THREE.TorusGeometry(0.42, 0.035, 8, 32), toon("#8f93a8"))).rotation.x = Math.PI / 2;
+  put(pod, mesh(new THREE.TorusGeometry(0.42, 0.035, 8, 32), toon("#8f93a8"))).rotation.x = Math.PI / 2;
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
     const port = mesh(new THREE.CircleGeometry(0.045, 12), basic("#2a3048"), Math.cos(a) * 0.41, 0.12, Math.sin(a) * 0.41);
@@ -686,7 +714,7 @@ export function makeTimeMachine() {
   const hatch = mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.03, 18), toon("#8f93a8"), 0, 0.44, 0.1);
   hatch.rotation.x = -0.9;
   pod.add(hatch);
-  pod.add(mesh(new THREE.CircleGeometry(0.12, 18), basic("#0f1222"), 0, 0.415, 0.02)).rotation.x = -Math.PI / 2;
+  put(pod, mesh(new THREE.CircleGeometry(0.12, 18), basic("#0f1222"), 0, 0.415, 0.02)).rotation.x = -Math.PI / 2;
   g.add(pod);
   // Rubble where it hit the roof
   for (const [x, z, s] of [[0.28, -0.05, 0.07], [-0.42, 0.0, 0.06], [0.2, -0.55, 0.08], [-0.35, -0.5, 0.05]]) {
