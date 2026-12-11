@@ -421,7 +421,7 @@ function animate() {
 
   clouds.rotation.y += dt * 0.02;
   moons.rotation.y += dt * 0.04;
-  updateWorld(clock.elapsedTime);
+  updateWorld(clock.elapsedTime, groundPos);
 
   renderer.render(scene, camera);
 }

@@ -1,6 +1,14 @@
 import * as THREE from "three";
 import { makeToon } from "./toon.js";
 import {
+  makeSandworm,
+  makeNorthernCastle,
+  makeGardenBots,
+  makeBlackHole,
+  makeOrbitalShip,
+  makeTimeMachine,
+} from "./scifi.js";
+import {
   makeSign,
   makeKuningan,
   makeSchool,
@@ -697,6 +705,8 @@ export function createPlanet() {
   // The Yamanote line: an elevated loop set back from the road.
   placeLandmark(makeYamanoteLoop(), tT + 0.3 / R, -(ROAD_HALF + 2.55));
   placeLandmark(makePingPong(), tT + 2.4 / R, ROAD_HALF + 0.7);
+  // A time machine crashed into an Akihabara rooftop, before the lantern gate.
+  placeLandmark(makeTimeMachine(), tT - 2.3 / R, ROAD_HALF + 1.0);
   for (const [dt, lat] of [[-0.1, -0.85], [0.1, -0.9], [0.28, 0.85]]) {
     placeLandmark(makeSakura(rng), tT + dt * K, lat);
   }
@@ -907,6 +917,73 @@ export function createPlanet() {
   }
   group.add(lamps);
 
+  // --- Off-road set pieces -------------------------------------------------
+  // A desert with a giant sandworm, a snowy northern castle, and a pair of
+  // garden robots, each on open ground away from the road and the towns.
+  const placeAtDir = (item, dir, fwd) => {
+    orientUpForward(item.group, dir, fwd);
+    item.group.position.copy(dir).multiplyScalar(R);
+    group.add(item.group);
+    const X = new THREE.Vector3(1, 0, 0).applyQuaternion(item.group.quaternion);
+    const Z = new THREE.Vector3(0, 0, 1).applyQuaternion(item.group.quaternion);
+    for (const c of item.colliders || []) {
+      const cdir = dir.clone().addScaledVector(X, c.x / R).addScaledVector(Z, c.z / R).normalize();
+      if (c.type === "circle") {
+        circles.push({ dir: cdir, r: c.r });
+        placed.push({ dir: cdir, r: c.r + 0.05 });
+      } else {
+        boxes.push({ dir: cdir, x: tangentAt(X, cdir), z: tangentAt(Z, cdir), hx: c.hx, hz: c.hz });
+        placed.push({ dir: cdir, r: Math.hypot(c.hx, c.hz) + 0.05 });
+      }
+    }
+    if (item.reserve) placed.push({ dir, r: item.reserve });
+    if (item.update) zoneUpdates.push(item.update);
+  };
+  /** Turn a spot to face the nearest point of the road. */
+  const faceRoad = (dir) => {
+    const toRoad = frames.dirs[roadDistance(dir).idx].clone().sub(dir);
+    toRoad.addScaledVector(dir, -toRoad.dot(dir));
+    return toRoad.lengthSq() > 1e-10 ? toRoad.normalize() : new THREE.Vector3(0, 0, 1);
+  };
+  const spotRng = mulberry32(4242); // own stream: keeps the rest of the world as it was
+  const findSpot = ({ minRoad, maxRoad = Infinity, radius, minArea }) => {
+    for (let k = 0; k < 4000; k++) {
+      const dir = randomDirection(spotRng);
+      const rd = roadDistance(dir).dist;
+      if (rd < minRoad || rd > maxRoad) continue;
+      if (dir.angleTo(SEA_DIR) * R < SEA_MAX * R + radius + 0.6) continue;
+      if (AREAS.some((a) => a.dir.angleTo(dir) * R < minArea)) continue;
+      if (placed.some((p) => p.dir.angleTo(dir) * R < p.r + radius)) continue;
+      return dir;
+    }
+    return null;
+  };
+  const biomes = []; // ground tints: { dir, r, color }
+  const setPieces = {}; // where each one ended up (unit directions)
+  {
+    const dir = findSpot({ minRoad: ROAD_HALF + 3.4, radius: 3.0, minArea: 3.6 });
+    if (dir) {
+      placeAtDir(makeSandworm(), dir, faceRoad(dir));
+      setPieces.desert = dir;
+      biomes.push({ dir, r: 3.4, color: new THREE.Color("#e8c98a") });
+    }
+  }
+  {
+    const dir = findSpot({ minRoad: ROAD_HALF + 3.2, radius: 2.8, minArea: 3.6 });
+    if (dir) {
+      placeAtDir(makeNorthernCastle(spotRng, R), dir, faceRoad(dir));
+      setPieces.castle = dir;
+      biomes.push({ dir, r: 3.1, color: new THREE.Color("#f4f6ff") });
+    }
+  }
+  {
+    const dir = findSpot({ minRoad: ROAD_HALF + 1.3, maxRoad: ROAD_HALF + 2.3, radius: 1.0, minArea: 2.8 });
+    if (dir) {
+      placeAtDir(makeGardenBots(spotRng), dir, faceRoad(dir));
+      setPieces.garden = dir;
+    }
+  }
+
   // --- Terrain ---------------------------------------------------------------
   // Rolling hills and a few snow-capped peaks. The ground stays flat along the
   // road, around the sea, under every landmark, house, lamp and sign, and eases
@@ -988,6 +1065,10 @@ export function createPlanet() {
       c.lerp(high, smoothstep(0.55, 1.0, t));
       c.lerp(rock, smoothstep(1.05, 1.3, t));
       c.lerp(snow, smoothstep(1.3, 1.45, t));
+      for (const b of biomes) {
+        const bd = d.angleTo(b.dir) * R;
+        if (bd < b.r) c.lerp(b.color, smoothstep(b.r, b.r - 0.7, bd));
+      }
       colors.set([c.r, c.g, c.b], i * 3);
     }
     groundGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
@@ -1056,6 +1137,19 @@ export function createPlanet() {
   moons.add(moon1, moon2);
   group.add(moons);
 
+  // A black hole far out in the sky, and a ship on a slow orbit.
+  const blackHole = makeBlackHole();
+  blackHole.group.position.set(-26, 20, -22);
+  blackHole.aimCraft(blackHole.group.position.clone().negate().normalize());
+  group.add(blackHole.group);
+  const orbiter = makeOrbitalShip();
+  orbiter.group.scale.setScalar(0.8);
+  group.add(orbiter.group);
+  const orbitAxisU = new THREE.Vector3(1, 0.35, 0).normalize();
+  const orbitAxisV = new THREE.Vector3(-0.2, 0.3, 1).normalize();
+  orbitAxisV.addScaledVector(orbitAxisU, -orbitAxisV.dot(orbitAxisU)).normalize();
+  const ORBIT_R = R + 11;
+
   // A banded yellow ring around the planet (like the favicon), between the
   // clouds and the moons, with little rocks drifting along it.
   const ringGroup = new THREE.Group(); // tilt
@@ -1119,9 +1213,18 @@ export function createPlanet() {
   group.add(sunLight);
 
   /** Per-frame animation for the sea, boats and landmarks. */
-  function update(time) {
+  function update(time, riderPos) {
     sea.material.uniforms.uTime.value = time;
-    for (const fn of zoneUpdates) fn(time);
+    for (const fn of zoneUpdates) fn(time, riderPos);
+    blackHole.update(time);
+    {
+      const a = time * 0.05;
+      const p = orbitAxisU.clone().multiplyScalar(Math.cos(a) * ORBIT_R).addScaledVector(orbitAxisV, Math.sin(a) * ORBIT_R);
+      const ahead = orbitAxisU.clone().multiplyScalar(-Math.sin(a)).addScaledVector(orbitAxisV, Math.cos(a));
+      orbiter.group.position.copy(p);
+      orbiter.group.lookAt(p.clone().add(ahead));
+      orbiter.update(time);
+    }
     ringSpin.rotation.y = time * 0.015; // the rocks drift around the planet
     for (let i = 1; i < ringSpin.children.length; i++) {
       ringSpin.children[i].rotation.y = time * 0.3 + i;
@@ -1152,6 +1255,11 @@ export function createPlanet() {
   clouds.traverse((o) => (o.castShadow = false));
   moons.traverse((o) => (o.castShadow = false));
   ringGroup.traverse((o) => (o.castShadow = false));
+  blackHole.group.traverse((o) => {
+    o.castShadow = false;
+    if (o.material) o.material.fog = false; // far out, but it should still glow
+  });
+  orbiter.group.traverse((o) => (o.castShadow = false));
 
   // Invisible shell just above the ground/road/sea that only shows shadows.
   const shadowShell = new THREE.Mesh(
@@ -1295,5 +1403,6 @@ export function createPlanet() {
     areas,
     road: frames,
     signs: signSpots,
+    setPieces,
   };
 }

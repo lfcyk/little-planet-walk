@@ -724,7 +724,7 @@ export function makeYokohama() {
 // Shared: a flat label (canvas text); plain color outside a browser.
 // ---------------------------------------------------------------------------
 
-function labelMaterial(text, { bg = "#1f2a5c", fg = "#ffffff", w = 512, h = 128, weight = "bold" } = {}) {
+export function labelMaterial(text, { bg = "#1f2a5c", fg = "#ffffff", w = 512, h = 128, weight = "bold" } = {}) {
   if (typeof document === "undefined") return basic(bg);
   const c = document.createElement("canvas");
   c.width = w;
