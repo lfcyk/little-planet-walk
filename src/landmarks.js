@@ -1404,8 +1404,8 @@ export function makeFutsal() {
 }
 
 // ---------------------------------------------------------------------------
-// A friend waiting by the road: an original character with a pink wolf cut and
-// a tomato-red jacket, with a yellow backpack and a little grey cat. She waves
+// A friend waiting by the road: an original character with a pink wolf cut, a
+// mauve hoodie and denim trousers, with a black backpack and a little grey cat. She waves
 // at passers-by and the cat's tail flicks.
 // ---------------------------------------------------------------------------
 
@@ -1417,24 +1417,29 @@ export function makeWaitingFriend() {
 
   const skin = toon("#f2c9a6");
   const hair = toon("#f48fbf");
-  const jacket = toon("#e2553f");
-  const skirt = toon("#2f8f8a");
-  const legs = toon("#2a2a3a");
-  const pack = toon("#ffd04f");
+  const jacket = toon("#b98aa6"); // oversized dusty-mauve hoodie
+  const purple = toon("#4b2a6b");
+  const denim = toon("#4f6fa8");
+  const magenta = toon("#d6338f");
+  const black = toon("#17151c");
 
-  // Legs in dark tights, chunky boots
+  // Wide denim trousers and magenta sneakers with white soles
   for (const sx of [-1, 1]) {
-    p.add(tube(v(sx * 0.03, 0.03, 0), v(sx * 0.03, 0.22, 0), 0.018, 0.021, legs, 6));
-    p.add(mesh(new THREE.BoxGeometry(0.045, 0.04, 0.075), toon("#6b4a2f"), sx * 0.03, 0.02, 0.012));
+    p.add(tube(v(sx * 0.032, 0.035, 0), v(sx * 0.03, 0.27, 0), 0.03, 0.026, denim, 8));
+    p.add(mesh(new THREE.BoxGeometry(0.048, 0.035, 0.08), magenta, sx * 0.032, 0.022, 0.014));
+    p.add(mesh(new THREE.BoxGeometry(0.05, 0.012, 0.084), toon("#f4f4f8"), sx * 0.032, 0.006, 0.014));
   }
-  // Pleated skirt (a short flared cone)
-  p.add(mesh(new THREE.CylinderGeometry(0.05, 0.085, 0.09, 10), skirt, 0, 0.25, 0));
-  // Jacket body with a white tee peeking out at the front
-  p.add(mesh(new THREE.CapsuleGeometry(0.056, 0.1, 4, 8), jacket, 0, 0.35, 0));
-  p.add(mesh(new THREE.BoxGeometry(0.024, 0.07, 0.01), toon("#f4f4f8"), 0, 0.38, 0.055));
-  // Backpack
-  p.add(mesh(new THREE.BoxGeometry(0.09, 0.11, 0.05), pack, 0, 0.36, -0.07));
-  p.add(mesh(new THREE.BoxGeometry(0.07, 0.04, 0.015), toon("#e8b23a"), 0, 0.33, -0.098));
+  // Oversized hoodie: a roomy body, a deep purple kangaroo pocket and
+  // drawstrings, and the hood bunched at the back of the neck
+  p.add(mesh(new THREE.CapsuleGeometry(0.064, 0.11, 4, 10), jacket, 0, 0.35, 0));
+  p.add(mesh(new THREE.BoxGeometry(0.07, 0.035, 0.01), purple, 0, 0.3, 0.064));
+  for (const sx of [-1, 1]) p.add(mesh(new THREE.BoxGeometry(0.005, 0.05, 0.005), purple, sx * 0.014, 0.4, 0.062));
+  const hood = mesh(new THREE.SphereGeometry(0.045, 10, 8), jacket, 0, 0.43, -0.04);
+  hood.scale.set(1.2, 0.6, 0.8);
+  p.add(hood);
+  // Glossy black backpack with a purple strap buckle
+  p.add(mesh(new THREE.BoxGeometry(0.09, 0.11, 0.05), black, 0, 0.36, -0.08));
+  p.add(mesh(new THREE.BoxGeometry(0.07, 0.04, 0.015), purple, 0, 0.33, -0.108));
 
   // Head: a shaggy pink wolf cut. A full crown, a choppy fringe, and layered
   // spikes that flick out at the sides and run longer down the nape.
@@ -1471,8 +1476,8 @@ export function makeWaitingFriend() {
   // Arms: the left one hangs, the right one waves
   const arm = (sx) => {
     const pivot = new THREE.Group();
-    pivot.position.set(sx * 0.064, 0.43, 0);
-    pivot.add(tube(v(0, 0, 0), v(0, -0.16, 0), 0.018, 0.016, jacket, 6));
+    pivot.position.set(sx * 0.07, 0.43, 0);
+    pivot.add(tube(v(0, 0, 0), v(0, -0.16, 0), 0.021, 0.02, jacket, 6));
     pivot.add(mesh(new THREE.SphereGeometry(0.02, 6, 5), skin, 0, -0.175, 0));
     p.add(pivot);
     return pivot;
