@@ -1404,7 +1404,7 @@ export function makeFutsal() {
 }
 
 // ---------------------------------------------------------------------------
-// A friend waiting by the road: an original character in a mustard beret and
+// A friend waiting by the road: an original character with a pink wolf cut and
 // a tomato-red jacket, with a yellow backpack and a little grey cat. She waves
 // at passers-by and the cat's tail flicks.
 // ---------------------------------------------------------------------------
@@ -1416,11 +1416,10 @@ export function makeWaitingFriend() {
   g.add(p);
 
   const skin = toon("#f2c9a6");
-  const hair = toon("#3a2a26");
+  const hair = toon("#f48fbf");
   const jacket = toon("#e2553f");
   const skirt = toon("#2f8f8a");
   const legs = toon("#2a2a3a");
-  const beret = toon("#e8b23a");
   const pack = toon("#ffd04f");
 
   // Legs in dark tights, chunky boots
@@ -1437,19 +1436,32 @@ export function makeWaitingFriend() {
   p.add(mesh(new THREE.BoxGeometry(0.09, 0.11, 0.05), pack, 0, 0.36, -0.07));
   p.add(mesh(new THREE.BoxGeometry(0.07, 0.04, 0.015), toon("#e8b23a"), 0, 0.33, -0.098));
 
-  // Head: chin-length bob with a fringe, beret tilted to one side
+  // Head: a shaggy pink wolf cut. A full crown, a choppy fringe, and layered
+  // spikes that flick out at the sides and run longer down the nape.
   const head = new THREE.Group();
   head.position.set(0, 0.5, 0);
   head.add(mesh(new THREE.SphereGeometry(0.058, 12, 10), skin));
-  const bob = mesh(new THREE.SphereGeometry(0.064, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hair, 0, 0.0, -0.01);
-  bob.rotation.x = -0.45;
-  head.add(bob);
-  head.add(mesh(new THREE.CylinderGeometry(0.066, 0.064, 0.07, 14, 1, true, Math.PI * 0.28, Math.PI * 1.44), hair, 0, -0.02, -0.004));
-  const cap = mesh(new THREE.SphereGeometry(0.068, 14, 8), beret, 0.012, 0.048, -0.01);
-  cap.scale.set(1, 0.38, 1);
-  cap.rotation.z = -0.22;
-  head.add(cap);
-  head.add(mesh(new THREE.SphereGeometry(0.008, 6, 5), beret, 0.006, 0.074, -0.01));
+  const crown = mesh(new THREE.SphereGeometry(0.068, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), hair, 0, 0.006, -0.012);
+  crown.rotation.x = -0.4;
+  head.add(crown);
+  const shag = (len, r, x, y, z, tiltX, tiltZ) => {
+    const c = mesh(new THREE.ConeGeometry(r, len, 5), hair, x, y, z);
+    c.rotation.set(Math.PI + tiltX, 0, tiltZ);
+    head.add(c);
+  };
+  // Choppy fringe across the forehead
+  for (const [x, len] of [[-0.036, 0.04], [-0.013, 0.048], [0.012, 0.042], [0.035, 0.046]]) {
+    shag(len, 0.016, x, 0.035, 0.05, -0.35, x * 4);
+  }
+  // Layers around the sides and back, flicking outward and longest at the nape
+  for (let i = 0; i < 11; i++) {
+    const a = Math.PI * 0.32 + (i / 10) * Math.PI * 1.36; // around from one cheek to the other via the back
+    const back = -Math.cos(a); // 1 at the back of the head
+    const len = 0.06 + back * 0.05;
+    const r = 0.062;
+    shag(len, 0.02, Math.sin(a) * r, 0.0 - back * 0.03, Math.cos(a) * r - 0.006,
+      -Math.cos(a) * 0.35, Math.sin(a) * 0.45);
+  }
   for (const sx of [-1, 1]) {
     head.add(mesh(new THREE.SphereGeometry(0.008, 6, 5), basic("#1c1f30"), sx * 0.02, 0.0, 0.054));
     head.add(mesh(new THREE.SphereGeometry(0.009, 6, 5), toon("#f29a8a"), sx * 0.034, -0.016, 0.046));
