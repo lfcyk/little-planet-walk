@@ -10,6 +10,7 @@ import {
 } from "./scifi.js";
 import {
   makeSign,
+  makeWaitingFriend,
   makeKuningan,
   makeSchool,
   makeSkytree,
@@ -817,6 +818,8 @@ export function createPlanet() {
   // 6. Yokohama — Landmark Tower, Cosmo Clock wheel, red brick warehouse.
   const yT = AREAS[5].t;
   placeLandmark(makeYokohama(), yT, ROAD_HALF + 0.95);
+  // A friend waiting by the bay across the road, waving at passers-by.
+  placeLandmark(makeWaitingFriend(), yT + 0.3 / R, -(ROAD_HALF + 0.55));
 
   // Area signs a little before each area, facing riders coming up the road.
   // Each sign gets a clear line of sight: we try spots along the approach (both
