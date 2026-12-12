@@ -208,24 +208,13 @@ export function makeSchool() {
   g.add(r);
   g.add(mesh(new THREE.BoxGeometry(W + 0.2, 0.04, D + 0.34), roof, 0, 0.63, -0.15));
 
-  // Name board on the roof edge
-  g.add(mesh(new THREE.BoxGeometry(0.9, 0.12, 0.02), [
-    trim, trim, trim, trim,
-    labelMaterial("SMAN 2 KUNINGAN", { bg: "#2f7a4f", fg: "#ffffff", w: 640, h: 86 }),
-    trim,
-  ], 0, 0.56, 0.135));
-
-  // Front gate with the school name over it
+  // Front gate
   const gateZ = 0.92;
   for (const sx of [-1, 1]) {
     g.add(mesh(new THREE.BoxGeometry(0.08, 0.48, 0.08), wall, sx * 0.34, 0.22, gateZ));
     g.add(mesh(new THREE.BoxGeometry(0.5, 0.14, 0.04), wall, sx * 0.62, 0.05, gateZ));
   }
-  g.add(mesh(new THREE.BoxGeometry(0.78, 0.11, 0.05), [
-    trim, trim, trim, trim,
-    labelMaterial("SMAN 2 KUNINGAN", { bg: "#2f7a4f", fg: "#ffffff", w: 640, h: 90 }),
-    trim,
-  ], 0, 0.48, gateZ));
+  g.add(mesh(new THREE.BoxGeometry(0.78, 0.11, 0.05), toon("#2f7a4f"), 0, 0.48, gateZ));
 
   // Flagpole with the Indonesian flag in the yard
   g.add(tube(v(-0.55, 0.0, 0.45), v(-0.55, 0.95, 0.45), 0.013, 0.01, toon("#ffffff")));
@@ -884,13 +873,6 @@ export function makeDeepSeaAquarium() {
     g.add(mesh(new THREE.SphereGeometry(0.018 + (i % 3) * 0.008, 8, 6), basic("#bfe6ff"),
       -0.45 + (i % 2) * 0.05, 0.2 + i * 0.06, D / 2 + 0.02));
   }
-  // Name board
-  const board = mesh(new THREE.BoxGeometry(0.9, 0.12, 0.02), [
-    deep, deep, deep, deep,
-    labelMaterial("DEEP SEA AQUARIUM", { bg: "#1c2556", fg: "#9fdcff", w: 768, h: 102 }),
-    deep,
-  ], 0, 0.56, D / 2 + 0.02);
-  g.add(board);
   // The coelacanth on the roof
   const fish = makeCoelacanth();
   fish.position.set(0, 0.86, 0);
@@ -942,12 +924,6 @@ export function makeBosscha() {
   g.add(mesh(new THREE.BoxGeometry(0.26, 0.28, 0.16), white, 0, 0.1, 0.45));
   g.add(mesh(new THREE.BoxGeometry(0.12, 0.18, 0.01), basic("#3f3f6e"), 0, 0.1, 0.535));
   g.add(mesh(new THREE.BoxGeometry(0.34, 0.04, 0.12), dark, 0, 0.0, 0.58));
-  const plate = mesh(new THREE.BoxGeometry(0.4, 0.07, 0.01), [
-    white, white, white, white,
-    labelMaterial("BOSSCHA", { bg: "#f6f6fa", fg: "#3f3f6e", w: 384, h: 68 }),
-    white,
-  ], 0, 0.42, 0.43);
-  g.add(plate);
 
   // Two small domes beside it
   const s1 = makeDome(0.17, 0.3, white, dark, -Math.PI / 3);
@@ -1050,12 +1026,6 @@ export function makeBoardGameMeetup(rng) {
   const roof = hipRoof(W + 0.06, D + 0.12, 0.22, toon("#ff8f5a"));
   roof.position.y = H + 0.14;
   g.add(roof);
-  // Banner along the front edge
-  g.add(mesh(new THREE.BoxGeometry(W * 0.9, 0.12, 0.01), [
-    basic("#ffffff"), basic("#ffffff"), basic("#ffffff"), basic("#ffffff"),
-    labelMaterial("BOARD GAME MEETUP", { bg: "#ffffff", fg: "#e0603a", w: 768, h: 64 }),
-    basic("#ffffff"),
-  ], 0, H - 0.08, D / 2 + 0.01));
   // String lights along the front
   const bulbs = [];
   for (let i = 0; i <= 10; i++) {
@@ -1429,6 +1399,105 @@ export function makeFutsal() {
         p.userData.arms.l.rotation.x = run * 0.6;
         p.userData.arms.r.rotation.x = -run * 0.6;
       }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// A friend waiting by the road: an original character in a mustard beret and
+// a tomato-red jacket, with a yellow backpack and a little grey cat. She waves
+// at passers-by and the cat's tail flicks.
+// ---------------------------------------------------------------------------
+
+export function makeWaitingFriend() {
+  const g = new THREE.Group();
+  const p = new THREE.Group();
+  p.scale.setScalar(1.35);
+  g.add(p);
+
+  const skin = toon("#f2c9a6");
+  const hair = toon("#3a2a26");
+  const jacket = toon("#e2553f");
+  const skirt = toon("#2f8f8a");
+  const legs = toon("#2a2a3a");
+  const beret = toon("#e8b23a");
+  const pack = toon("#ffd04f");
+
+  // Legs in dark tights, chunky boots
+  for (const sx of [-1, 1]) {
+    p.add(tube(v(sx * 0.03, 0.03, 0), v(sx * 0.03, 0.22, 0), 0.018, 0.021, legs, 6));
+    p.add(mesh(new THREE.BoxGeometry(0.045, 0.04, 0.075), toon("#6b4a2f"), sx * 0.03, 0.02, 0.012));
+  }
+  // Pleated skirt (a short flared cone)
+  p.add(mesh(new THREE.CylinderGeometry(0.05, 0.085, 0.09, 10), skirt, 0, 0.25, 0));
+  // Jacket body with a white tee peeking out at the front
+  p.add(mesh(new THREE.CapsuleGeometry(0.056, 0.1, 4, 8), jacket, 0, 0.35, 0));
+  p.add(mesh(new THREE.BoxGeometry(0.024, 0.07, 0.01), toon("#f4f4f8"), 0, 0.38, 0.055));
+  // Backpack
+  p.add(mesh(new THREE.BoxGeometry(0.09, 0.11, 0.05), pack, 0, 0.36, -0.07));
+  p.add(mesh(new THREE.BoxGeometry(0.07, 0.04, 0.015), toon("#e8b23a"), 0, 0.33, -0.098));
+
+  // Head: chin-length bob with a fringe, beret tilted to one side
+  const head = new THREE.Group();
+  head.position.set(0, 0.5, 0);
+  head.add(mesh(new THREE.SphereGeometry(0.058, 12, 10), skin));
+  const bob = mesh(new THREE.SphereGeometry(0.064, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hair, 0, 0.0, -0.01);
+  bob.rotation.x = -0.45;
+  head.add(bob);
+  head.add(mesh(new THREE.CylinderGeometry(0.066, 0.064, 0.07, 14, 1, true, Math.PI * 0.28, Math.PI * 1.44), hair, 0, -0.02, -0.004));
+  const cap = mesh(new THREE.SphereGeometry(0.068, 14, 8), beret, 0.012, 0.048, -0.01);
+  cap.scale.set(1, 0.38, 1);
+  cap.rotation.z = -0.22;
+  head.add(cap);
+  head.add(mesh(new THREE.SphereGeometry(0.008, 6, 5), beret, 0.006, 0.074, -0.01));
+  for (const sx of [-1, 1]) {
+    head.add(mesh(new THREE.SphereGeometry(0.008, 6, 5), basic("#1c1f30"), sx * 0.02, 0.0, 0.054));
+    head.add(mesh(new THREE.SphereGeometry(0.009, 6, 5), toon("#f29a8a"), sx * 0.034, -0.016, 0.046));
+  }
+  p.add(head);
+
+  // Arms: the left one hangs, the right one waves
+  const arm = (sx) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(sx * 0.064, 0.43, 0);
+    pivot.add(tube(v(0, 0, 0), v(0, -0.16, 0), 0.018, 0.016, jacket, 6));
+    pivot.add(mesh(new THREE.SphereGeometry(0.02, 6, 5), skin, 0, -0.175, 0));
+    p.add(pivot);
+    return pivot;
+  };
+  const armL = arm(1);
+  armL.rotation.z = 0.1;
+  const armR = arm(-1);
+
+  // A small grey cat sitting at her feet
+  const cat = new THREE.Group();
+  cat.position.set(0.17, 0, 0.08);
+  cat.rotation.y = -0.5;
+  const fur = toon("#9a98a8");
+  cat.add(mesh(new THREE.SphereGeometry(0.045, 10, 8), fur, 0, 0.04, 0));
+  const catHead = mesh(new THREE.SphereGeometry(0.032, 10, 8), fur, 0, 0.1, 0.012);
+  cat.add(catHead);
+  for (const sx of [-1, 1]) {
+    const ear = mesh(new THREE.ConeGeometry(0.012, 0.025, 4), fur, sx * 0.018, 0.13, 0.01);
+    ear.rotation.z = -sx * 0.3;
+    cat.add(ear);
+    cat.add(mesh(new THREE.SphereGeometry(0.005, 5, 4), basic("#1c1f30"), sx * 0.012, 0.104, 0.04));
+  }
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.02, -0.04);
+  tail.add(tube(v(0, 0, 0), v(0.02, 0.08, -0.03), 0.009, 0.007, fur, 6));
+  cat.add(tail);
+  g.add(cat);
+
+  return {
+    group: g,
+    colliders: [{ type: "circle", x: 0.05, z: 0, r: 0.18 }],
+    reserve: 0.45,
+    update(t) {
+      armR.rotation.z = -2.4 + Math.sin(t * 5) * 0.35;
+      head.rotation.z = Math.sin(t * 1.3) * 0.08;
+      tail.rotation.z = Math.sin(t * 2.2) * 0.4;
+      catHead.rotation.y = Math.sin(t * 0.7) * 0.5;
     },
   };
 }

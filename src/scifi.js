@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { makeToon } from "./toon.js";
-import { labelMaterial } from "./landmarks.js";
 
 /**
  * Sci-fi and fantasy set pieces: a giant sandworm in a desert, a snowy
@@ -693,9 +692,6 @@ export function makeTimeMachine() {
     const sx = i === 1 ? 1 : -1;
     g.add(mesh(new THREE.BoxGeometry(0.1, 0.38, 0.05), basic(bg), sx * 0.6, 0.45 + i * 0.32, 0.12));
   });
-  // Name board across the top
-  const board = mesh(new THREE.PlaneGeometry(0.95, 0.2), labelMaterial("ラジオ会館", { bg: "#1b1b2e", fg: "#ffd04f", w: 512, h: 108 }), 0, BH - 0.12, 0.158);
-  g.add(board);
 
   // The time machine: a dented silver sphere half buried in the roof,
   // tilted from the crash, with a ring of panels and an open hatch
